@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>衝呀！パンチくん — Hang In There, Punch!</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@700;800;900&family=Noto+Sans+TC:wght@500;700;900&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game-canvas"></canvas>
+
+      <!-- Anime Speed Lines Overlay (for Orangutan Typhoon) -->
+      <div id="speed-lines" class="speed-lines hidden" aria-hidden="true"></div>
+
+      <!-- Floating Comic Popups Layer -->
+      <div id="comic-popups" class="comic-popups" aria-hidden="true"></div>
+
+      <!-- HUD Overlay -->
+      <div id="hud" class="hud hidden">
+        <!-- Top Bar -->
+        <div class="hud-top">
+          <div class="courage-card">
+            <div class="courage-header">
+              <span class="courage-tag">#がんばれパンチ</span>
+              <span id="courage-pct" class="courage-pct">0%</span>
+            </div>
+            <div class="courage-bar-track">
+              <div id="courage-bar-fill" class="courage-bar-fill"></div>
+            </div>
+            <div class="status-row">
+              <span id="act-badge" class="act-badge">猴山日常</span>
+              <span id="score-badge" class="score-badge">擊飛: 0</span>
+            </div>
+          </div>
+
+          <div class="hud-top-right">
+            <button id="btn-winter-demo" class="sticker-btn mini-btn" title="體驗冬季終章">
+              ❄️ 終章
+            </button>
+            <button id="btn-settings" class="sticker-btn icon-btn" aria-label="設定">
+              ⚙️
+            </button>
+          </div>
+        </div>
+
+        <!-- Winter Finale Prompt -->
+        <div id="winter-banner" class="winter-banner hidden">
+          <p id="winter-text">寒風吹起… 按住「攬實公仔」走完最後幾步吧</p>
+          <div class="winter-progress-track">
+            <div id="winter-progress-fill" class="winter-progress-fill"></div>
+          </div>
+        </div>
+
+        <!-- Controls Layer (adapts portrait vs landscape via CSS) -->
+        <div id="controls-layer" class="controls-layer">
+          <!-- Virtual Joystick Zone -->
+          <div id="joystick-zone" class="joystick-zone">
+            <div id="joystick-base" class="joystick-base">
+              <div id="joystick-knob" class="joystick-knob"></div>
+            </div>
+            <span class="control-hint">移動 (WASD / 搖桿)</span>
+          </div>
+
+          <!-- Action Buttons Zone -->
+          <div class="action-zone">
+            <button id="btn-typhoon" class="sticker-btn typhoon-btn hidden">
+              <span class="btn-emoji">🌪️</span>
+              <span class="btn-label">猩猩大風車!</span>
+            </button>
+
+            <div class="action-pair">
+              <button id="btn-whip" class="sticker-btn whip-btn">
+                <span class="btn-emoji">🦧</span>
+                <span class="btn-label">甩公仔</span>
+                <span class="btn-sub">短按空白鍵</span>
+              </button>
+              <button id="btn-hug" class="sticker-btn hug-btn">
+                <span class="btn-emoji">🫂</span>
+                <span class="btn-label">攬實</span>
+                <span class="btn-sub">長按集氣</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Title / Start Overlay -->
+      <div id="start-overlay" class="overlay-screen">
+        <div class="title-card">
+          <div class="title-badge">紀念市川市動植物園 パンチくん</div>
+          <h1 class="game-title">衝呀！パンチくん</h1>
+          <p class="game-subtitle">Hang In There, Punch! — 試玩驗證版 (Stage 1 Demo)</p>
+          <ul class="feature-list">
+            <li>🦧 <strong>搞笑</strong>：拖著超大紅毛猩猩公仔甩尾拍飛惡霸猴</li>
+            <li>🔥 <strong>熱血</strong>：被圍時長按「攬實」集滿 <code>#がんばれパンチ</code> 發動大風車</li>
+            <li>❄️ <strong>感動</strong>：點擊右上「❄️ 終章」可搶先體驗冬季慢步與結局</li>
+          </ul>
+          <button id="btn-start" class="sticker-btn start-btn">▶ 開始奔跑！</button>
+          <p id="renderer-hint" class="renderer-hint">偵測渲染器中…</p>
+        </div>
+      </div>
+
+      <!-- Settings Modal -->
+      <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+        <div class="modal-card">
+          <div class="modal-header">
+            <h2>⚙️ 遊戲設定</h2>
+            <button id="btn-close-settings" class="sticker-btn mini-btn">✕</button>
+          </div>
+          <div class="telemetry-box">
+            <div class="telemetry-item">
+              <span class="telemetry-label">即時 FPS</span>
+              <span id="fps-value" class="telemetry-value">--</span>
+            </div>
+            <div class="telemetry-item">
+              <span class="telemetry-label">Frame Time</span>
+              <span id="frametime-value" class="telemetry-value">-- ms</span>
+            </div>
+            <div class="telemetry-item">
+              <span class="telemetry-label">渲染核心</span>
+              <span id="backend-value" class="telemetry-value">WebGL 2</span>
+            </div>
+          </div>
+          <div class="setting-row">
+            <span>畫質模式</span>
+            <button id="btn-quality" class="sticker-btn toggle-btn">高畫質 (2x)</button>
+          </div>
+          <div class="setting-row">
+            <span>背景音樂 (BGM)</span>
+            <button id="btn-bgm" class="sticker-btn toggle-btn">開啟</button>
+          </div>
+          <div class="setting-row">
+            <span>卡通音效 (SFX)</span>
+            <button id="btn-sfx" class="sticker-btn toggle-btn">開啟</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Cutscene / Memorial Video Overlay -->
+      <div id="cutscene-overlay" class="cutscene-overlay hidden">
+        <video
+          id="cutscene-video"
+          class="cutscene-video"
+          playsinline
+          preload="auto"
+          poster=""
+        >
+          <source src="./assets/videos/ending_tribute.mp4" type="video/mp4" />
+          <track
+            kind="subtitles"
+            src="./assets/videos/ending_tribute_zh_hant.vtt"
+            srclang="zh-Hant"
+            label="繁體中文"
+            default
+          />
+        </video>
+        <!-- Fallback / Memorial Tribute Card when video asset is not yet placed or blocked -->
+        <div id="memorial-fallback" class="memorial-fallback hidden">
+          <div class="memorial-card">
+            <div class="memorial-flowers">🌼 🍊 🍌 🌸</div>
+            <h2>謝謝你，パンチくん</h2>
+            <p>
+              猴群靜靜讓開了道路。<br />
+              飼育員輕輕將那隻比你還大的紅毛猩猩毛公仔放回你身旁，<br />
+              身邊擺滿了溫暖的鮮花與水果。<br />
+              你已經很努力了，好好休息吧。
+            </p>
+            <p class="memorial-note">
+              （預留 <code>public/assets/videos/ending_tribute.mp4</code> 有聲過場影片位置）
+            </p>
+            <button id="btn-replay" class="sticker-btn start-btn">↻ 再次奔跑</button>
+          </div>
+        </div>
+        <button id="btn-skip-cutscene" class="sticker-btn skip-btn">跳過劇情 ⏭</button>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
