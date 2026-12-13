@@ -20,6 +20,10 @@
     <div id="app">
       <canvas id="game-canvas"></canvas>
 
+      <!-- Level 5 Cinematic Letterbox (War for the Planet of the Apes mood) -->
+      <div id="letterbox-top" class="letterbox letterbox-top hidden" aria-hidden="true"></div>
+      <div id="letterbox-bottom" class="letterbox letterbox-bottom hidden" aria-hidden="true"></div>
+
       <!-- Anime Speed Lines Overlay (for Orangutan Typhoon) -->
       <div id="speed-lines" class="speed-lines hidden" aria-hidden="true"></div>
 
@@ -38,15 +42,23 @@
             <div class="courage-bar-track">
               <div id="courage-bar-fill" class="courage-bar-fill"></div>
             </div>
+
+            <!-- Level Goal Progress -->
+            <div class="level-progress-row">
+              <span id="act-badge" class="act-badge">第 1 關：初入猴山</span>
+              <span id="level-progress-text" class="progress-pct">0%</span>
+            </div>
+            <div class="level-progress-track">
+              <div id="level-progress-fill" class="level-progress-fill"></div>
+            </div>
             <div class="status-row">
-              <span id="act-badge" class="act-badge">猴山日常</span>
               <span id="score-badge" class="score-badge">擊飛: 0</span>
             </div>
           </div>
 
           <div class="hud-top-right">
-            <button id="btn-winter-demo" class="sticker-btn mini-btn" title="體驗冬季終章">
-              ❄️ 終章
+            <button id="btn-winter-demo" class="sticker-btn mini-btn" title="跳至第5關終章">
+              ❄️ 第5關
             </button>
             <button id="btn-settings" class="sticker-btn icon-btn" aria-label="設定">
               ⚙️
@@ -56,19 +68,24 @@
 
         <!-- Winter Finale Prompt -->
         <div id="winter-banner" class="winter-banner hidden">
-          <p id="winter-text">寒風吹起… 按住「攬實公仔」走完最後幾步吧</p>
+          <p id="winter-text">風雪中… 請長按「攬實公仔」陪牠走完最後幾步</p>
           <div class="winter-progress-track">
             <div id="winter-progress-fill" class="winter-progress-fill"></div>
           </div>
         </div>
 
-        <!-- Controls Layer (Option 1: One-Handed Single Dual-Action Button + Typhoon) -->
+        <!-- Controls Layer (2.5D One-Handed: Jump + Main Whip/Hug + Typhoon) -->
         <div id="controls-layer" class="controls-layer">
           <div class="onehand-dock">
+            <button id="btn-jump" class="sticker-btn jump-btn">
+              <span class="btn-emoji">⬆️</span>
+              <span class="btn-label">跳躍</span>
+            </button>
+
             <button id="btn-main-action" class="sticker-btn main-action-btn">
               <div class="main-btn-row">
                 <span class="btn-emoji">🦧</span>
-                <span id="main-btn-top" class="btn-label">短按：甩公仔</span>
+                <span id="main-btn-top" class="btn-label">短按：前甩公仔</span>
               </div>
               <div class="main-btn-row">
                 <span class="btn-emoji">🫂</span>
@@ -78,8 +95,27 @@
 
             <button id="btn-typhoon" class="sticker-btn typhoon-btn hidden">
               <span class="btn-emoji">🌪️</span>
-              <span class="btn-label">猩猩大風車!</span>
+              <span class="btn-label">大風車!</span>
             </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Japanese Comic Storyteller Overlay -->
+      <div id="comic-overlay" class="comic-overlay hidden">
+        <div class="manga-page">
+          <div id="comic-chapter-tag" class="manga-chapter-tag">第 1 話</div>
+          <div id="comic-panel-box" class="manga-panel">
+            <div id="comic-sfx" class="manga-sfx"></div>
+            <div id="comic-art" class="manga-art">🐒🧡🦧</div>
+            <div class="manga-bubble">
+              <span id="comic-speaker" class="manga-speaker">旁白</span>
+              <p id="comic-caption" class="manga-caption"></p>
+            </div>
+          </div>
+          <div class="manga-footer">
+            <span id="comic-page-num" class="manga-page-num">1 / 2</span>
+            <button id="btn-comic-next" class="sticker-btn comic-next-btn">下一格 ▶</button>
           </div>
         </div>
       </div>
@@ -89,14 +125,14 @@
         <div class="title-card">
           <div class="title-badge">紀念市川市動植物園 パンチくん</div>
           <h1 class="game-title">衝呀！パンチくん</h1>
-          <p class="game-subtitle">Hang In There, Punch! — 單手輕鬆玩 (Stage 1 Demo)</p>
+          <p class="game-subtitle">Hang In There, Punch! — 2.5D 橫向五關物語版</p>
           <ul class="feature-list">
-            <li>📱 <strong>單手即可玩</strong>：Punch-kun 會自動奔跑閃避，搭車單拇指就能玩！</li>
-            <li>🦧 <strong>搞笑</strong>：<strong>短按</strong>主按鍵（或空白鍵）甩飛大公仔拍臉擊飛惡霸猴</li>
-            <li>🔥 <strong>熱血</strong>：<strong>長按</strong>「攬實」集滿 <code>#がんばれパンチ</code> 發動猩猩大風車</li>
-            <li>❄️ <strong>感動</strong>：點右上「❄️ 終章」可搶先體驗冬季慢步與結局</li>
+            <li>📖 <strong>日漫說書</strong>：每關穿插日系漫畫分鏡，訴說 パンチくん 的心路歷程</li>
+            <li>🦧 <strong>搞笑前甩</strong>：<strong>短按</strong>主按鍵（或空白鍵）發出可愛猴叫把公仔向前甩飛</li>
+            <li>🔥 <strong>熱血大風車</strong>：<strong>長按</strong>「攬實」集滿 <code>#がんばれパンチ</code> 吹飛猴群</li>
+            <li>❄️ <strong>終章電影感</strong>：第 5 關切換《猩球崛起》風雪冷峻氛圍與感人悼念</li>
           </ul>
-          <button id="btn-start" class="sticker-btn start-btn">▶ 開始奔跑！</button>
+          <button id="btn-start" class="sticker-btn start-btn">▶ 開始物語！</button>
           <p id="renderer-hint" class="renderer-hint">偵測渲染器中…</p>
         </div>
       </div>
@@ -155,7 +191,6 @@
             default
           />
         </video>
-        <!-- Fallback / Memorial Tribute Card when video asset is not yet placed or blocked -->
         <div id="memorial-fallback" class="memorial-fallback hidden">
           <div class="memorial-card">
             <div class="memorial-flowers">🌼 🍊 🍌 🌸</div>
@@ -169,7 +204,7 @@
             <p class="memorial-note">
               （預留 <code>public/assets/videos/ending_tribute.mp4</code> 有聲過場影片位置）
             </p>
-            <button id="btn-replay" class="sticker-btn start-btn">↻ 再次奔跑</button>
+            <button id="btn-replay" class="sticker-btn start-btn">↻ 從第 1 關再玩一次</button>
           </div>
         </div>
         <button id="btn-skip-cutscene" class="sticker-btn skip-btn">跳過劇情 ⏭</button>

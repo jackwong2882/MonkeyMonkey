@@ -4,7 +4,6 @@
   --amber: #ff9f1c;
   --orange: #ff6b2b;
   --red: #e63946;
-  --mint: #4cc9a0;
   --font-ui: 'M PLUS Rounded 1c', 'Noto Sans TC', system-ui, -apple-system, sans-serif;
 }
 
@@ -38,6 +37,23 @@ body,
 
 .hidden {
   display: none !important;
+}
+
+/* Level 5 Cinematic Letterbox (War for the Planet of the Apes mood) */
+.letterbox {
+  position: fixed;
+  left: 0;
+  right: 0;
+  height: 8vh;
+  background: #0d1117;
+  z-index: 6;
+  pointer-events: none;
+}
+.letterbox-top {
+  top: 0;
+}
+.letterbox-bottom {
+  bottom: 0;
 }
 
 /* Speed Lines (Orangutan Typhoon) */
@@ -157,8 +173,8 @@ body,
   border-radius: 18px;
   box-shadow: 0 5px 0 var(--ink);
   padding: 8px 12px;
-  min-width: 195px;
-  max-width: 270px;
+  min-width: 215px;
+  max-width: 290px;
 }
 
 .courage-header {
@@ -166,16 +182,17 @@ body,
   justify-content: space-between;
   align-items: center;
   font-weight: 900;
-  font-size: 0.9rem;
-  margin-bottom: 4px;
+  font-size: 0.88rem;
+  margin-bottom: 3px;
 }
 
 .courage-tag {
   color: var(--orange);
 }
 
-.courage-bar-track {
-  height: 14px;
+.courage-bar-track,
+.level-progress-track {
+  height: 12px;
   background: #e9d9bd;
   border: 2.5px solid var(--ink);
   border-radius: 999px;
@@ -189,41 +206,62 @@ body,
   transition: width 0.12s ease;
 }
 
-.status-row {
+.level-progress-row {
   display: flex;
   justify-content: space-between;
-  margin-top: 5px;
-  font-size: 0.78rem;
+  align-items: center;
+  margin-top: 6px;
+  margin-bottom: 3px;
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+
+.level-progress-track {
+  height: 9px;
+}
+
+.level-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #4cc9a0, #2ec4b6);
+  transition: width 0.12s ease;
+}
+
+.status-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 4px;
+  font-size: 0.74rem;
   font-weight: 800;
 }
 
 .act-badge {
   background: #ffe8b3;
   border: 2px solid var(--ink);
-  border-radius: 10px;
-  padding: 1px 7px;
+  border-radius: 8px;
+  padding: 1px 6px;
 }
 
 .icon-btn {
-  width: 48px;
-  height: 48px;
-  font-size: 1.35rem;
+  width: 46px;
+  height: 46px;
+  font-size: 1.3rem;
 }
 
 .mini-btn {
-  height: 48px;
-  padding: 0 12px;
-  font-size: 0.85rem;
+  height: 46px;
+  padding: 0 11px;
+  font-size: 0.82rem;
   background: #e6f4ff;
 }
 
 /* Winter Banner */
 .winter-banner {
   align-self: center;
-  background: rgba(255, 250, 244, 0.94);
-  border: 3px solid var(--ink);
-  border-radius: 18px;
-  box-shadow: 0 4px 0 var(--ink);
+  background: rgba(25, 32, 42, 0.88);
+  color: #e2e8f0;
+  border: 2.5px solid #94a3b8;
+  border-radius: 16px;
   padding: 8px 16px;
   text-align: center;
   max-width: 90vw;
@@ -232,13 +270,13 @@ body,
 .winter-banner p {
   margin: 0 0 6px;
   font-weight: 800;
-  font-size: 0.92rem;
+  font-size: 0.88rem;
 }
 
 .winter-progress-track {
-  height: 10px;
-  background: #dce3ea;
-  border: 2px solid var(--ink);
+  height: 9px;
+  background: #334155;
+  border: 2px solid #94a3b8;
   border-radius: 999px;
   overflow: hidden;
 }
@@ -246,10 +284,10 @@ body,
 .winter-progress-fill {
   height: 100%;
   width: 0%;
-  background: linear-gradient(90deg, #98c1d9, #f4a261);
+  background: linear-gradient(90deg, #93c5fd, #fde68a);
 }
 
-/* Option 1: One-Handed Single Dual-Action Button Dock */
+/* Controls Layer */
 .controls-layer {
   display: flex;
   justify-content: center;
@@ -263,17 +301,27 @@ body,
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  max-width: 96vw;
+  gap: 10px;
+  max-width: 98vw;
+}
+
+.jump-btn {
+  flex-direction: column;
+  gap: 2px;
+  min-width: 78px;
+  height: 76px;
+  background: #bde0fe;
+  border-radius: 22px;
 }
 
 .main-action-btn {
   flex-direction: column;
   gap: 4px;
-  min-width: 205px;
-  padding: 12px 22px;
+  min-width: 185px;
+  height: 76px;
+  padding: 8px 16px;
   background: linear-gradient(180deg, #fff8e7 0%, #ffe0a3 100%);
-  border-radius: 24px;
+  border-radius: 22px;
 }
 
 .main-action-btn.is-hugging {
@@ -283,35 +331,36 @@ body,
 .main-btn-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .btn-emoji {
-  font-size: 1.45rem;
+  font-size: 1.35rem;
   line-height: 1;
 }
 
 .btn-label {
-  font-size: 1rem;
+  font-size: 0.94rem;
   font-weight: 900;
 }
 
 .btn-sub-strong {
-  font-size: 0.92rem;
+  font-size: 0.84rem;
   font-weight: 800;
   color: #6b3b26;
 }
 
 .typhoon-btn {
   flex-direction: column;
-  gap: 3px;
-  min-width: 108px;
-  padding: 12px 14px;
+  gap: 2px;
+  min-width: 94px;
+  height: 76px;
+  padding: 8px 12px;
   background: linear-gradient(135deg, #ffe14d, #ff595e);
   color: #fff;
   -webkit-text-stroke: 1px var(--ink);
-  font-size: 0.95rem;
-  border-radius: 24px;
+  font-size: 0.9rem;
+  border-radius: 22px;
   animation: pulseBtn 0.65s infinite alternate;
 }
 
@@ -329,6 +378,131 @@ body,
     justify-content: flex-end;
     padding-right: 8px;
   }
+}
+
+/* Japanese Manga Comic Storyteller Overlay */
+.comic-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(20, 16, 15, 0.82);
+  backdrop-filter: blur(4px);
+}
+
+.manga-page {
+  width: min(460px, 95vw);
+  background: #fffdf7;
+  border: 5px solid #1e1815;
+  border-radius: 14px;
+  box-shadow: 8px 8px 0 #1e1815;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.manga-chapter-tag {
+  align-self: flex-start;
+  background: #1e1815;
+  color: #fff;
+  padding: 4px 12px;
+  font-weight: 900;
+  font-size: 0.85rem;
+  border-radius: 6px;
+}
+
+.manga-panel {
+  position: relative;
+  border: 4px solid #1e1815;
+  border-radius: 10px;
+  padding: 18px 14px;
+  min-height: 230px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  background-image: radial-gradient(rgba(30, 24, 21, 0.12) 1px, transparent 1px);
+  background-size: 8px 8px;
+}
+
+.manga-panel.mood-warm {
+  background-color: #fff3d6;
+}
+.manga-panel.mood-funny {
+  background-color: #ffe8a3;
+}
+.manga-panel.mood-tense {
+  background-color: #ffd6cc;
+}
+.manga-panel.mood-sad {
+  background-color: #d8e2ec;
+}
+
+.manga-sfx {
+  position: absolute;
+  top: 10px;
+  right: 14px;
+  font-weight: 900;
+  font-size: 1.25rem;
+  color: #e63946;
+  transform: rotate(8deg);
+  text-shadow: 2px 2px 0 #fff;
+}
+
+.manga-art {
+  font-size: clamp(3rem, 11vw, 4.4rem);
+  text-align: center;
+  margin-top: 10px;
+  filter: drop-shadow(0 4px 0 rgba(0, 0, 0, 0.18));
+}
+
+.manga-bubble {
+  background: #ffffff;
+  border: 3px solid #1e1815;
+  border-radius: 16px;
+  padding: 12px 14px;
+  box-shadow: 0 4px 0 rgba(30, 24, 21, 0.25);
+}
+
+.manga-speaker {
+  display: inline-block;
+  font-weight: 900;
+  font-size: 0.8rem;
+  background: #ffe14d;
+  border: 2px solid #1e1815;
+  border-radius: 6px;
+  padding: 1px 8px;
+  margin-bottom: 6px;
+}
+
+.manga-caption {
+  margin: 0;
+  font-size: 0.96rem;
+  line-height: 1.5;
+  font-weight: 700;
+}
+
+.manga-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.manga-page-num {
+  font-weight: 900;
+  font-size: 0.88rem;
+  opacity: 0.75;
+}
+
+.comic-next-btn {
+  background: #ff9f1c;
+  color: #fff;
+  padding: 10px 20px;
+  font-size: 1rem;
 }
 
 /* Overlays & Modals */
@@ -391,7 +565,7 @@ body,
   border-radius: 16px;
   padding: 12px 14px 12px 26px;
   margin: 0 0 16px;
-  font-size: 0.85rem;
+  font-size: 0.84rem;
   line-height: 1.55;
 }
 
@@ -410,7 +584,6 @@ body,
   opacity: 0.75;
 }
 
-/* Settings Modal */
 .modal-header {
   display: flex;
   justify-content: space-between;
@@ -466,7 +639,6 @@ body,
   background: #ffe8b3;
 }
 
-/* Cutscene */
 .cutscene-overlay {
   background: #1a1412;
   z-index: 40;

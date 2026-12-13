@@ -2,6 +2,7 @@ import './style.css';
 import { AudioManager } from './game/AudioManager';
 import { InputManager } from './game/InputManager';
 import { PunchGame } from './game/Game';
+import { LEVELS, ENDING_COMIC, ComicPanel } from './game/Levels';
 
 async function bootstrap(): Promise<void> {
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
@@ -27,10 +28,55 @@ async function bootstrap(): Promise<void> {
   const btnSkipCutscene = document.getElementById('btn-skip-cutscene')!;
   const btnReplay = document.getElementById('btn-replay')!;
 
+  // Comic Storyteller Elements
+  const comicOverlay = document.getElementById('comic-overlay')!;
+  const comicChapterTag = document.getElementById('comic-chapter-tag')!;
+  const comicPanelBox = document.getElementById('comic-panel-box')!;
+  const comicSfx = document.getElementById('comic-sfx')!;
+  const comicArt = document.getElementById('comic-art')!;
+  const comicSpeaker = document.getElementById('comic-speaker')!;
+  const comicCaption = document.getElementById('comic-caption')!;
+  const comicPageNum = document.getElementById('comic-page-num')!;
+  const btnComicNext = document.getElementById('btn-comic-next')!;
+
   const audio = new AudioManager();
   const input = new InputManager();
 
+  const playComicSequence = (chapterTitle: string, panels: ComicPanel[]): Promise<void> => {
+    return new Promise((resolve) => {
+      let idx = 0;
+      const renderPanel = () => {
+        const p = panels[idx];
+        comicChapterTag.textContent = chapterTitle;
+        comicPanelBox.className = `manga-panel mood-${p.mood}`;
+        comicSfx.textContent = p.sfxText ?? '';
+        comicArt.textContent = p.artEmoji;
+        comicSpeaker.textContent = p.speaker;
+        comicCaption.textContent = p.caption;
+        comicPageNum.textContent = `${idx + 1} / ${panels.length}`;
+        btnComicNext.textContent = idx === panels.length - 1 ? '出發！ ▶' : '下一格 ▶';
+      };
+
+      const onAdvance = () => {
+        audio.playPageTurn();
+        idx++;
+        if (idx >= panels.length) {
+          btnComicNext.removeEventListener('click', onAdvance);
+          comicOverlay.classList.add('hidden');
+          resolve();
+        } else {
+          renderPanel();
+        }
+      };
+
+      renderPanel();
+      comicOverlay.classList.remove('hidden');
+      btnComicNext.addEventListener('click', onAdvance);
+    });
+  };
+
   const showEndingCutscene = async () => {
+    await playComicSequence('終章：無聲的雪路', ENDING_COMIC);
     cutsceneOverlay.classList.remove('hidden');
     memorialFallback.classList.add('hidden');
     cutsceneVideo.currentTime = 0;
@@ -38,7 +84,6 @@ async function bootstrap(): Promise<void> {
     try {
       await cutsceneVideo.play();
     } catch {
-      // Fallback to heartwarming memorial tribute card if video asset is not yet placed or blocked
       memorialFallback.classList.remove('hidden');
     }
   };
@@ -51,19 +96,33 @@ async function bootstrap(): Promise<void> {
       fpsValue.textContent = `${fps}`;
       frametimeValue.textContent = `${ms.toFixed(1)} ms`;
     },
-    showEndingCutscene
+    {
+      onLevelClear: async (clearedLevelIdx) => {
+        const nextIdx = clearedLevelIdx + 1;
+        if (nextIdx < LEVELS.length) {
+          const nextCfg = LEVELS[nextIdx];
+          await playComicSequence(nextCfg.title, nextCfg.introComic);
+          game.loadLevel(nextIdx);
+          game.setPaused(false);
+        } else {
+          await showEndingCutscene();
+        }
+      },
+      onWinterComplete: showEndingCutscene,
+    }
   );
 
   const backend = await game.init();
   rendererHint.textContent = `渲染核心：${backend} 已就緒`;
   backendValue.textContent = backend;
 
-  // Start Game (unlocks iOS Safari AudioContext & Video playback)
-  btnStart.addEventListener('click', () => {
+  // Start Game -> Show Level 1 Comic Storyteller then start Level 1
+  btnStart.addEventListener('click', async () => {
     audio.unlock();
     startOverlay.classList.add('hidden');
     hud.classList.remove('hidden');
-    game.start();
+    await playComicSequence(LEVELS[0].title, LEVELS[0].introComic);
+    game.start(0);
   });
 
   // Settings Modal
@@ -94,22 +153,24 @@ async function bootstrap(): Promise<void> {
     btnSfx.textContent = audio.sfxEnabled ? '開啟' : '關閉';
   });
 
-  // Quick Winter Finale trigger for Stage 1 validation
-  btnWinterDemo.addEventListener('click', () => {
-    game.enterWinterFinale();
-  });
-
-  const closeCutsceneAndReplay = () => {
-    cutsceneVideo.pause();
-    cutsceneOverlay.classList.add('hidden');
-    game.resetRun();
+  // Quick jump to Level 5 (War for the Planet of the Apes Winter Finale)
+  btnWinterDemo.addEventListener('click', async () => {
+    game.setPaused(true);
+    await playComicSequence(LEVELS[4].title, LEVELS[4].introComic);
+    game.loadLevel(4);
     game.setPaused(false);
-  };
+  });
 
   btnSkipCutscene.addEventListener('click', () => {
     memorialFallback.classList.remove('hidden');
   });
-  btnReplay.addEventListener('click', closeCutsceneAndReplay);
+
+  btnReplay.addEventListener('click', async () => {
+    cutsceneVideo.pause();
+    cutsceneOverlay.classList.add('hidden');
+    await playComicSequence(LEVELS[0].title, LEVELS[0].introComic);
+    game.start(0);
+  });
 }
 
 bootstrap();

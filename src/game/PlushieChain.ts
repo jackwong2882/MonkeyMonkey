@@ -7,20 +7,23 @@ export interface VerletNode {
 
 /**
  * Lightweight 5-node Verlet spring-chain for the oversized IKEA orangutan plushie.
- * No heavy physics engine required; handles inertia, centrifugal whip, rock snags,
- * and ground clamping at 60fps on mobile.
+ * Supports 2.5D side-scrolling drag (-X trail), genuine forward-arc whipping (+X fling),
+ * rock snagging, hugging, and 360-degree Orangutan Typhoon spinning.
  */
 export class PlushieChain {
   public readonly nodes: VerletNode[] = [];
-  public readonly segmentLength = 0.52;
+  public readonly segmentLength = 0.55;
   private readonly nodeCount = 5;
-  private readonly gravity = -18;
-  private readonly damping = 0.94;
+  private readonly gravity = -20;
+  private readonly damping = 0.92;
   private readonly tmpDelta = new THREE.Vector3();
+
+  private whipTimer = 0;
+  private readonly whipDuration = 0.36;
 
   constructor(startPos: THREE.Vector3) {
     for (let i = 0; i < this.nodeCount; i++) {
-      const p = startPos.clone().add(new THREE.Vector3(0, 0.35, i * this.segmentLength));
+      const p = startPos.clone().add(new THREE.Vector3(-i * this.segmentLength, 0.4, 0));
       this.nodes.push({
         pos: p.clone(),
         prevPos: p.clone(),
@@ -29,34 +32,44 @@ export class PlushieChain {
   }
 
   public reset(anchorPos: THREE.Vector3): void {
+    this.whipTimer = 0;
     for (let i = 0; i < this.nodeCount; i++) {
-      const p = anchorPos.clone().add(new THREE.Vector3(0, 0.35, i * this.segmentLength));
+      const p = anchorPos.clone().add(new THREE.Vector3(-i * this.segmentLength, 0.4, 0));
       this.nodes[i].pos.copy(p);
       this.nodes[i].prevPos.copy(p);
     }
   }
 
-  public applyWhipImpulse(impulse: THREE.Vector3): void {
-    // Apply strongest impulse to the plushie body (tail nodes) for comedic sling
-    for (let i = 2; i < this.nodeCount; i++) {
-      const weight = (i - 1) / (this.nodeCount - 1);
-      this.nodes[i].prevPos.sub(this.tmpDelta.copy(impulse).multiplyScalar(weight));
-    }
+  /**
+   * Launches the plushie forward in front of Punch-kun in a high comedic arc!
+   */
+  public triggerForwardWhip(): void {
+    this.whipTimer = this.whipDuration;
+  }
+
+  public isWhipping(): boolean {
+    return this.whipTimer > 0;
   }
 
   public update(
     dt: number,
     anchorPos: THREE.Vector3,
-    rocks: { x: number; z: number; radius: number }[],
+    rocks: { x: number; radius: number }[],
     isHugging: boolean,
     isTyphoon: boolean,
     typhoonAngle: number
   ): void {
+    if (this.whipTimer > 0) {
+      this.whipTimer = Math.max(0, this.whipTimer - dt);
+    }
+
     // 1. Pin node 0 to Punch-kun's paw
     this.nodes[0].pos.copy(anchorPos);
     this.nodes[0].prevPos.copy(anchorPos);
 
-    // 2. Verlet integration for nodes 1..n-1
+    // 2. Verlet integration + active forward whip / hug / typhoon
+    const whipProgress = this.whipTimer > 0 ? 1 - this.whipTimer / this.whipDuration : 0;
+
     for (let i = 1; i < this.nodeCount; i++) {
       const node = this.nodes[i];
       const vx = (node.pos.x - node.prevPos.x) * this.damping;
@@ -69,21 +82,28 @@ export class PlushieChain {
       node.pos.z += vz;
 
       if (isHugging) {
-        // Pull plushie snugly toward Punch-kun's chest/front
-        const target = anchorPos.clone().add(new THREE.Vector3(0, 0.25, 0));
-        node.pos.lerp(target, 0.28);
+        const target = anchorPos.clone().add(new THREE.Vector3(0.18, 0.2, 0.15));
+        node.pos.lerp(target, 0.32);
       } else if (isTyphoon) {
-        // Spin plushie horizontally in a wide arc!
-        const r = i * 0.55;
+        const r = i * 0.62;
         const targetX = anchorPos.x + Math.cos(typhoonAngle) * r;
         const targetZ = anchorPos.z + Math.sin(typhoonAngle) * r;
-        node.pos.x = THREE.MathUtils.lerp(node.pos.x, targetX, 0.55);
-        node.pos.z = THREE.MathUtils.lerp(node.pos.z, targetZ, 0.55);
-        node.pos.y = THREE.MathUtils.lerp(node.pos.y, 0.65, 0.35);
+        node.pos.x = THREE.MathUtils.lerp(node.pos.x, targetX, 0.6);
+        node.pos.z = THREE.MathUtils.lerp(node.pos.z, targetZ, 0.6);
+        node.pos.y = THREE.MathUtils.lerp(node.pos.y, anchorPos.y + 0.25, 0.35);
+      } else if (this.whipTimer > 0) {
+        // Swing from behind (-X) over the top (+Y) to the FRONT (+X) of Punch-kun!
+        const arcAngle = THREE.MathUtils.lerp(Math.PI * 0.85, -Math.PI * 0.08, whipProgress);
+        const reach = i * (this.segmentLength * 1.15);
+        const targetX = anchorPos.x + Math.cos(arcAngle) * reach;
+        const targetY = Math.max(0.45, anchorPos.y + Math.sin(arcAngle) * reach);
+        node.pos.x = THREE.MathUtils.lerp(node.pos.x, targetX, 0.58);
+        node.pos.y = THREE.MathUtils.lerp(node.pos.y, targetY, 0.58);
+        node.pos.z = THREE.MathUtils.lerp(node.pos.z, 0, 0.5);
       }
     }
 
-    // 3. Distance constraints + ground & rock collisions (4 iterations)
+    // 3. Distance constraints + ground & rock snagging
     for (let iter = 0; iter < 4; iter++) {
       this.nodes[0].pos.copy(anchorPos);
 
@@ -102,25 +122,20 @@ export class PlushieChain {
         }
       }
 
-      // Ground & rock snagging
       for (let i = 1; i < this.nodeCount; i++) {
         const node = this.nodes[i];
-        const minY = i >= this.nodeCount - 2 ? 0.42 : 0.22;
+        const minY = i >= this.nodeCount - 2 ? 0.45 : 0.24;
         if (node.pos.y < minY) {
           node.pos.y = minY;
         }
 
-        if (!isHugging) {
+        // Rock snagging when dragging behind
+        if (!isHugging && this.whipTimer <= 0) {
           for (const rock of rocks) {
             const dx = node.pos.x - rock.x;
-            const dz = node.pos.z - rock.z;
-            const dSq = dx * dx + dz * dz;
-            const minR = rock.radius + 0.32;
-            if (dSq < minR * minR && dSq > 0.0001) {
-              const d = Math.sqrt(dSq);
-              const push = (minR - d) / d;
-              node.pos.x += dx * push;
-              node.pos.z += dz * push;
+            const minR = rock.radius + 0.35;
+            if (Math.abs(dx) < minR && node.pos.y < rock.radius * 1.1) {
+              node.pos.y = rock.radius * 1.1;
             }
           }
         }
@@ -134,10 +149,5 @@ export class PlushieChain {
 
   public getMidPosition(): THREE.Vector3 {
     return this.nodes[this.nodeCount - 2].pos;
-  }
-
-  public getSpeed(): number {
-    const head = this.nodes[this.nodeCount - 1];
-    return head.pos.distanceTo(head.prevPos);
   }
 }
