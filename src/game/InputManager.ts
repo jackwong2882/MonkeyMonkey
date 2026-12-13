@@ -1,38 +1,45 @@
 export interface InputState {
   moveX: number;
   moveZ: number;
+  hasManualMove: boolean;
   isHugging: boolean;
   whipTriggered: boolean;
   typhoonTriggered: boolean;
 }
 
 /**
- * Unified Mobile Touch + Desktop Keyboard input manager.
- * - Supports virtual joystick (pointer events) + WASD/Arrows.
- * - Spacebar: short tap (< 220ms) = Whip Plushie; hold = Hug Plushie.
+ * Option 1 One-Handed Input Manager:
+ * - Primary play requires ONLY 1 thumb button (#btn-main-action):
+ *     Tap (< 210ms) = Whip Plushie
+ *     Hold (>= 210ms) = Hug Plushie (#がんばれパンチ)
+ *   Plus #btn-typhoon when 100% charged.
+ * - Optional swipe/drag anywhere on canvas (or WASD/Arrows) to nudge direction.
+ * - Desktop Spacebar mirrors the exact same Tap = Whip / Hold = Hug behavior.
  */
 export class InputManager {
   private keys = new Set<string>();
-  private joyVec = { x: 0, z: 0 };
-  private joyPointerId: number | null = null;
-  private joyOrigin = { x: 0, y: 0 };
-  private readonly joyMaxRadius = 42;
+  private swipeVec = { x: 0, z: 0 };
+  private swipePointerId: number | null = null;
+  private swipeOrigin = { x: 0, y: 0 };
 
-  private touchHugging = false;
+  private btnDownAt = 0;
+  private btnIsDown = false;
+  private btnHeldHug = false;
+
   private spaceDownAt = 0;
+  private spaceIsDown = false;
   private spaceHeldHug = false;
+
   private whipQueued = false;
   private typhoonQueued = false;
 
-  private joyBase: HTMLElement;
-  private joyKnob: HTMLElement;
+  private mainBtn: HTMLElement;
 
   constructor() {
-    this.joyBase = document.getElementById('joystick-base')!;
-    this.joyKnob = document.getElementById('joystick-knob')!;
+    this.mainBtn = document.getElementById('btn-main-action')!;
     this.bindKeyboard();
-    this.bindTouchJoystick();
-    this.bindButtons();
+    this.bindMainButton();
+    this.bindOptionalCanvasSwipe();
   }
 
   private bindKeyboard(): void {
@@ -43,6 +50,7 @@ export class InputManager {
 
       if (code === 'Space') {
         e.preventDefault();
+        this.spaceIsDown = true;
         this.spaceDownAt = performance.now();
         this.spaceHeldHug = false;
       } else if (code === 'KeyE' || code === 'Enter') {
@@ -55,94 +63,71 @@ export class InputManager {
       this.keys.delete(code);
 
       if (code === 'Space') {
-        const heldMs = performance.now() - this.spaceDownAt;
-        if (heldMs < 220 && !this.spaceHeldHug) {
+        if (this.spaceIsDown && performance.now() - this.spaceDownAt < 210 && !this.spaceHeldHug) {
           this.whipQueued = true;
         }
+        this.spaceIsDown = false;
         this.spaceHeldHug = false;
       }
     });
   }
 
-  private bindTouchJoystick(): void {
-    this.joyBase.addEventListener('pointerdown', (e) => {
+  private bindMainButton(): void {
+    this.mainBtn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      this.joyPointerId = e.pointerId;
-      const rect = this.joyBase.getBoundingClientRect();
-      this.joyOrigin = {
-        x: rect.left + rect.width / 2,
-        y: rect.top + rect.height / 2,
-      };
-      this.joyBase.setPointerCapture(e.pointerId);
-      this.updateJoystick(e.clientX, e.clientY);
+      this.mainBtn.classList.add('is-pressed');
+      this.btnIsDown = true;
+      this.btnDownAt = performance.now();
+      this.btnHeldHug = false;
     });
 
-    this.joyBase.addEventListener('pointermove', (e) => {
-      if (e.pointerId !== this.joyPointerId) return;
-      this.updateJoystick(e.clientX, e.clientY);
-    });
-
-    const resetJoy = (e: PointerEvent) => {
-      if (e.pointerId !== this.joyPointerId) return;
-      this.joyPointerId = null;
-      this.joyVec.x = 0;
-      this.joyVec.z = 0;
-      this.joyKnob.style.transform = 'translate(-50%, -50%)';
+    const releaseMain = () => {
+      if (!this.btnIsDown) return;
+      this.mainBtn.classList.remove('is-pressed', 'is-hugging');
+      if (performance.now() - this.btnDownAt < 210 && !this.btnHeldHug) {
+        this.whipQueued = true;
+      }
+      this.btnIsDown = false;
+      this.btnHeldHug = false;
     };
 
-    this.joyBase.addEventListener('pointerup', resetJoy);
-    this.joyBase.addEventListener('pointercancel', resetJoy);
-  }
+    this.mainBtn.addEventListener('pointerup', releaseMain);
+    this.mainBtn.addEventListener('pointercancel', releaseMain);
+    this.mainBtn.addEventListener('pointerleave', releaseMain);
 
-  private updateJoystick(clientX: number, clientY: number): void {
-    const dx = clientX - this.joyOrigin.x;
-    const dy = clientY - this.joyOrigin.y;
-    const dist = Math.hypot(dx, dy);
-    const clamped = Math.min(dist, this.joyMaxRadius);
-    const angle = Math.atan2(dy, dx);
-
-    const nx = dist > 2 ? (Math.cos(angle) * clamped) / this.joyMaxRadius : 0;
-    const nz = dist > 2 ? (Math.sin(angle) * clamped) / this.joyMaxRadius : 0;
-
-    this.joyVec.x = nx;
-    this.joyVec.z = nz;
-
-    const px = Math.cos(angle) * clamped;
-    const py = Math.sin(angle) * clamped;
-    this.joyKnob.style.transform = `translate(calc(-50% + ${px}px), calc(-50% + ${py}px))`;
-  }
-
-  private bindButtons(): void {
-    const whipBtn = document.getElementById('btn-whip')!;
-    const hugBtn = document.getElementById('btn-hug')!;
     const typhoonBtn = document.getElementById('btn-typhoon')!;
-
-    whipBtn.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      whipBtn.classList.add('is-pressed');
-      this.whipQueued = true;
-    });
-    const releaseWhip = () => whipBtn.classList.remove('is-pressed');
-    whipBtn.addEventListener('pointerup', releaseWhip);
-    whipBtn.addEventListener('pointercancel', releaseWhip);
-
-    hugBtn.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      hugBtn.classList.add('is-pressed');
-      this.touchHugging = true;
-    });
-    const releaseHug = () => {
-      hugBtn.classList.remove('is-pressed');
-      this.touchHugging = false;
-    };
-    hugBtn.addEventListener('pointerup', releaseHug);
-    hugBtn.addEventListener('pointercancel', releaseHug);
-    hugBtn.addEventListener('pointerleave', releaseHug);
-
     typhoonBtn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       this.typhoonQueued = true;
     });
+  }
+
+  private bindOptionalCanvasSwipe(): void {
+    const canvas = document.getElementById('game-canvas')!;
+    canvas.addEventListener('pointerdown', (e) => {
+      this.swipePointerId = e.pointerId;
+      this.swipeOrigin = { x: e.clientX, y: e.clientY };
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== this.swipePointerId) return;
+      const dx = e.clientX - this.swipeOrigin.x;
+      const dy = e.clientY - this.swipeOrigin.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 14) {
+        this.swipeVec.x = dx / dist;
+        this.swipeVec.z = dy / dist;
+      }
+    });
+
+    const resetSwipe = (e: PointerEvent) => {
+      if (e.pointerId !== this.swipePointerId) return;
+      this.swipePointerId = null;
+      this.swipeVec.x = 0;
+      this.swipeVec.z = 0;
+    };
+    canvas.addEventListener('pointerup', resetSwipe);
+    canvas.addEventListener('pointercancel', resetSwipe);
   }
 
   public sample(): InputState {
@@ -159,12 +144,17 @@ export class InputManager {
       kz *= inv;
     }
 
-    if (this.keys.has('Space') && performance.now() - this.spaceDownAt >= 220) {
+    const now = performance.now();
+    if (this.btnIsDown && now - this.btnDownAt >= 210) {
+      this.btnHeldHug = true;
+      this.mainBtn.classList.add('is-hugging');
+    }
+    if (this.spaceIsDown && now - this.spaceDownAt >= 210) {
       this.spaceHeldHug = true;
     }
 
-    const moveX = Math.abs(this.joyVec.x) > 0.05 ? this.joyVec.x : kx;
-    const moveZ = Math.abs(this.joyVec.z) > 0.05 ? this.joyVec.z : kz;
+    const hasSwipe = Math.hypot(this.swipeVec.x, this.swipeVec.z) > 0.1;
+    const hasKeys = kx !== 0 || kz !== 0;
 
     const whipTriggered = this.whipQueued;
     this.whipQueued = false;
@@ -173,9 +163,10 @@ export class InputManager {
     this.typhoonQueued = false;
 
     return {
-      moveX,
-      moveZ,
-      isHugging: this.touchHugging || this.spaceHeldHug,
+      moveX: hasSwipe ? this.swipeVec.x : kx,
+      moveZ: hasSwipe ? this.swipeVec.z : kz,
+      hasManualMove: hasSwipe || hasKeys,
+      isHugging: this.btnHeldHug || this.spaceHeldHug,
       whipTriggered,
       typhoonTriggered,
     };

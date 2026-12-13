@@ -249,93 +249,70 @@ body,
   background: linear-gradient(90deg, #98c1d9, #f4a261);
 }
 
-/* Responsive Controls: Portrait (lower half) vs Landscape (split thumb zones) */
+/* Option 1: One-Handed Single Dual-Action Button Dock */
 .controls-layer {
   display: flex;
-  justify-content: space-between;
+  justify-content: center;
   align-items: flex-end;
-  gap: 12px;
   width: 100%;
+  padding-bottom: 6px;
 }
 
-.joystick-zone {
+.onehand-dock {
   pointer-events: auto;
   display: flex;
-  flex-direction: column;
   align-items: center;
+  justify-content: center;
+  gap: 12px;
+  max-width: 96vw;
+}
+
+.main-action-btn {
+  flex-direction: column;
   gap: 4px;
+  min-width: 205px;
+  padding: 12px 22px;
+  background: linear-gradient(180deg, #fff8e7 0%, #ffe0a3 100%);
+  border-radius: 24px;
 }
 
-.joystick-base {
-  width: 112px;
-  height: 112px;
-  border-radius: 50%;
-  background: rgba(255, 246, 229, 0.65);
-  border: 3.5px solid var(--ink);
-  box-shadow: 0 4px 0 rgba(58, 35, 24, 0.35);
-  position: relative;
-  touch-action: none;
+.main-action-btn.is-hugging {
+  background: linear-gradient(180deg, #ffd1c1 0%, #ff9f7f 100%);
 }
 
-.joystick-knob {
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  background: var(--amber);
-  border: 3px solid var(--ink);
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  pointer-events: none;
+.main-btn-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
-.control-hint {
-  font-size: 0.72rem;
+.btn-emoji {
+  font-size: 1.45rem;
+  line-height: 1;
+}
+
+.btn-label {
+  font-size: 1rem;
+  font-weight: 900;
+}
+
+.btn-sub-strong {
+  font-size: 0.92rem;
   font-weight: 800;
-  background: rgba(255, 246, 229, 0.85);
-  padding: 2px 8px;
-  border-radius: 999px;
-  border: 2px solid var(--ink);
-}
-
-.action-zone {
-  pointer-events: auto;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 10px;
-}
-
-.action-pair {
-  display: flex;
-  gap: 10px;
-}
-
-.whip-btn,
-.hug-btn {
-  flex-direction: column;
-  gap: 2px;
-  width: 92px;
-  height: 92px;
-  padding: 6px;
-}
-
-.whip-btn {
-  background: #ffd166;
-}
-
-.hug-btn {
-  background: #ff9f7f;
+  color: #6b3b26;
 }
 
 .typhoon-btn {
+  flex-direction: column;
+  gap: 3px;
+  min-width: 108px;
+  padding: 12px 14px;
   background: linear-gradient(135deg, #ffe14d, #ff595e);
   color: #fff;
   -webkit-text-stroke: 1px var(--ink);
-  padding: 10px 16px;
-  font-size: 1rem;
-  animation: pulseBtn 0.7s infinite alternate;
+  font-size: 0.95rem;
+  border-radius: 24px;
+  animation: pulseBtn 0.65s infinite alternate;
 }
 
 @keyframes pulseBtn {
@@ -347,33 +324,10 @@ body,
   }
 }
 
-.btn-emoji {
-  font-size: 1.55rem;
-  line-height: 1;
-}
-
-.btn-label {
-  font-size: 0.9rem;
-  font-weight: 900;
-}
-
-.btn-sub {
-  font-size: 0.65rem;
-  opacity: 0.85;
-}
-
-@media (orientation: portrait) {
+@media (orientation: landscape) {
   .controls-layer {
-    padding-bottom: 8px;
-  }
-  .joystick-base {
-    width: 104px;
-    height: 104px;
-  }
-  .whip-btn,
-  .hug-btn {
-    width: 84px;
-    height: 84px;
+    justify-content: flex-end;
+    padding-right: 8px;
   }
 }
 

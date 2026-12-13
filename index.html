@@ -62,35 +62,24 @@
           </div>
         </div>
 
-        <!-- Controls Layer (adapts portrait vs landscape via CSS) -->
+        <!-- Controls Layer (Option 1: One-Handed Single Dual-Action Button + Typhoon) -->
         <div id="controls-layer" class="controls-layer">
-          <!-- Virtual Joystick Zone -->
-          <div id="joystick-zone" class="joystick-zone">
-            <div id="joystick-base" class="joystick-base">
-              <div id="joystick-knob" class="joystick-knob"></div>
-            </div>
-            <span class="control-hint">移動 (WASD / 搖桿)</span>
-          </div>
+          <div class="onehand-dock">
+            <button id="btn-main-action" class="sticker-btn main-action-btn">
+              <div class="main-btn-row">
+                <span class="btn-emoji">🦧</span>
+                <span id="main-btn-top" class="btn-label">短按：甩公仔</span>
+              </div>
+              <div class="main-btn-row">
+                <span class="btn-emoji">🫂</span>
+                <span id="main-btn-bottom" class="btn-sub-strong">長按：攬實集氣</span>
+              </div>
+            </button>
 
-          <!-- Action Buttons Zone -->
-          <div class="action-zone">
             <button id="btn-typhoon" class="sticker-btn typhoon-btn hidden">
               <span class="btn-emoji">🌪️</span>
               <span class="btn-label">猩猩大風車!</span>
             </button>
-
-            <div class="action-pair">
-              <button id="btn-whip" class="sticker-btn whip-btn">
-                <span class="btn-emoji">🦧</span>
-                <span class="btn-label">甩公仔</span>
-                <span class="btn-sub">短按空白鍵</span>
-              </button>
-              <button id="btn-hug" class="sticker-btn hug-btn">
-                <span class="btn-emoji">🫂</span>
-                <span class="btn-label">攬實</span>
-                <span class="btn-sub">長按集氣</span>
-              </button>
-            </div>
           </div>
         </div>
       </div>
@@ -100,11 +89,12 @@
         <div class="title-card">
           <div class="title-badge">紀念市川市動植物園 パンチくん</div>
           <h1 class="game-title">衝呀！パンチくん</h1>
-          <p class="game-subtitle">Hang In There, Punch! — 試玩驗證版 (Stage 1 Demo)</p>
+          <p class="game-subtitle">Hang In There, Punch! — 單手輕鬆玩 (Stage 1 Demo)</p>
           <ul class="feature-list">
-            <li>🦧 <strong>搞笑</strong>：拖著超大紅毛猩猩公仔甩尾拍飛惡霸猴</li>
-            <li>🔥 <strong>熱血</strong>：被圍時長按「攬實」集滿 <code>#がんばれパンチ</code> 發動大風車</li>
-            <li>❄️ <strong>感動</strong>：點擊右上「❄️ 終章」可搶先體驗冬季慢步與結局</li>
+            <li>📱 <strong>單手即可玩</strong>：Punch-kun 會自動奔跑閃避，搭車單拇指就能玩！</li>
+            <li>🦧 <strong>搞笑</strong>：<strong>短按</strong>主按鍵（或空白鍵）甩飛大公仔拍臉擊飛惡霸猴</li>
+            <li>🔥 <strong>熱血</strong>：<strong>長按</strong>「攬實」集滿 <code>#がんばれパンチ</code> 發動猩猩大風車</li>
+            <li>❄️ <strong>感動</strong>：點右上「❄️ 終章」可搶先體驗冬季慢步與結局</li>
           </ul>
           <button id="btn-start" class="sticker-btn start-btn">▶ 開始奔跑！</button>
           <p id="renderer-hint" class="renderer-hint">偵測渲染器中…</p>

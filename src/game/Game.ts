@@ -93,13 +93,17 @@ export class PunchGame {
   private fpsFrames = 0;
   private onTelemetry: TelemetryCallback;
 
+  // Auto-run steering angle
+  private autoAngle = 0;
+
   // HUD Refs
   private courageFill = document.getElementById('courage-bar-fill')!;
   private couragePct = document.getElementById('courage-pct')!;
   private scoreBadge = document.getElementById('score-badge')!;
   private actBadge = document.getElementById('act-badge')!;
   private typhoonBtn = document.getElementById('btn-typhoon')!;
-  private whipBtn = document.getElementById('btn-whip')!;
+  private mainBtnTop = document.getElementById('main-btn-top')!;
+  private mainBtnBottom = document.getElementById('main-btn-bottom')!;
   private speedLines = document.getElementById('speed-lines')!;
   private winterBanner = document.getElementById('winter-banner')!;
   private winterFill = document.getElementById('winter-progress-fill')!;
@@ -449,7 +453,8 @@ export class PunchGame {
     (this.scene.fog as THREE.Fog).color.copy(this.skyColorWarm);
     this.groundMat.color.copy(this.groundColorWarm);
     this.actBadge.textContent = '猴山日常';
-    this.whipBtn.classList.remove('hidden');
+    this.mainBtnTop.textContent = '短按：甩公仔';
+    this.mainBtnBottom.textContent = '長按：攬實集氣';
     this.winterBanner.classList.add('hidden');
     this.speedLines.classList.add('hidden');
     this.updateHUD();
@@ -462,7 +467,8 @@ export class PunchGame {
     this.typhoonTimer = 0;
     this.speedLines.classList.add('hidden');
     this.typhoonBtn.classList.add('hidden');
-    this.whipBtn.classList.add('hidden'); // Only Hug Plushie responds in Winter Finale
+    this.mainBtnTop.textContent = '按住：攬實公仔';
+    this.mainBtnBottom.textContent = '陪パンチくん走完最後幾步';
     this.winterBanner.classList.remove('hidden');
     this.actBadge.textContent = '❄️ 冬季終章';
     this.audio.setMode('winter');
@@ -519,9 +525,38 @@ export class PunchGame {
         }
       }
     } else {
-      const baseSpeed = this.typhoonTimer > 0 ? 9.4 : inp.isHugging ? 3.8 : 7.2;
-      const targetVx = inp.moveX * baseSpeed;
-      const targetVz = inp.moveZ * baseSpeed;
+      const baseSpeed = this.typhoonTimer > 0 ? 9.4 : inp.isHugging ? 1.8 : 7.0;
+      let moveDirX = inp.moveX;
+      let moveDirZ = inp.moveZ;
+
+      if (!inp.hasManualMove) {
+        // Option 1: Smart auto-run around Monkey Mountain so 1-thumb play needs zero steering
+        this.autoAngle += dt * (inp.isHugging ? 0.25 : 0.78);
+        const targetX = Math.cos(this.autoAngle) * 10.5;
+        const targetZ = Math.sin(this.autoAngle * 0.85) * 9.5;
+        let dx = targetX - this.punchPos.x;
+        let dz = targetZ - this.punchPos.z;
+
+        // Avoid rocks smoothly
+        for (const r of this.rocks) {
+          const rx = this.punchPos.x - r.x;
+          const rz = this.punchPos.z - r.z;
+          const distSq = rx * rx + rz * rz;
+          const avoidR = r.radius + 1.8;
+          if (distSq < avoidR * avoidR && distSq > 0.001) {
+            const d = Math.sqrt(distSq);
+            dx += (rx / d) * 4.5;
+            dz += (rz / d) * 4.5;
+          }
+        }
+
+        const len = Math.hypot(dx, dz) || 1;
+        moveDirX = dx / len;
+        moveDirZ = dz / len;
+      }
+
+      const targetVx = moveDirX * baseSpeed;
+      const targetVz = moveDirZ * baseSpeed;
       this.punchVel.x = THREE.MathUtils.lerp(this.punchVel.x, targetVx, 0.22);
       this.punchVel.z = THREE.MathUtils.lerp(this.punchVel.z, targetVz, 0.22);
       this.punchPos.x += this.punchVel.x * dt;
@@ -531,11 +566,12 @@ export class PunchGame {
         this.punchFacing = Math.atan2(this.punchVel.x, this.punchVel.z);
       }
 
-      // Whip Plushie (tap)
+      // Whip Plushie (tap) -> snappy drift-turn + centrifugal plushie fling!
       if (inp.whipTriggered && this.whipCooldown <= 0) {
-        this.whipCooldown = 0.38;
-        const whipDir = new THREE.Vector3(Math.sin(this.punchFacing), 0.15, Math.cos(this.punchFacing));
-        this.plushieChain.applyWhipImpulse(whipDir.multiplyScalar(0.55));
+        this.whipCooldown = 0.36;
+        this.autoAngle += 1.35;
+        const whipDir = new THREE.Vector3(Math.sin(this.punchFacing + 0.8), 0.18, Math.cos(this.punchFacing + 0.8));
+        this.plushieChain.applyWhipImpulse(whipDir.multiplyScalar(0.68));
         this.audio.playWhip();
       }
 
