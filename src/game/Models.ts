@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getContactShadowTexture, getPlushieFabricTexture } from './ProceduralTextures';
 
 const SHARED_OUTLINE_MAT = new THREE.MeshBasicMaterial({
   color: 0x3a2318,
@@ -9,6 +10,18 @@ export function addToonOutline(mesh: THREE.Mesh, thickness = 1.07): void {
   const outline = new THREE.Mesh(mesh.geometry, SHARED_OUTLINE_MAT);
   outline.scale.setScalar(thickness);
   mesh.add(outline);
+}
+
+export function createContactShadow(radius = 0.7): THREE.Mesh {
+  const mat = new THREE.MeshBasicMaterial({
+    map: getContactShadowTexture(),
+    transparent: true,
+    depthWrite: false,
+  });
+  const disc = new THREE.Mesh(new THREE.PlaneGeometry(radius * 2, radius * 1.4), mat);
+  disc.rotation.x = -Math.PI / 2;
+  disc.position.y = 0.02;
+  return disc;
 }
 
 export interface PunchRig {
@@ -126,7 +139,10 @@ export function createPunchRig(): PunchRig {
 
 export function createPlushieMesh(): THREE.Group {
   const g = new THREE.Group();
-  const orangeMat = new THREE.MeshToonMaterial({ color: 0xe86a24 });
+  const orangeMat = new THREE.MeshToonMaterial({
+    color: 0xffffff,
+    map: getPlushieFabricTexture(),
+  });
   const bellyMat = new THREE.MeshToonMaterial({ color: 0xf4c095 });
   const eyeMat = new THREE.MeshBasicMaterial({ color: 0x1e1815 });
   const eyeRingMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
@@ -182,7 +198,6 @@ export function createPlushieMesh(): THREE.Group {
   legR.rotation.z = 0.35;
   addToonOutline(legR, 1.08);
 
-  // Tiny white IKEA fabric tag on back
   const tag = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.2, 0.14), tagMat);
   tag.position.set(-0.75, 0.1, 0.15);
   tag.rotation.z = 0.4;
@@ -191,10 +206,15 @@ export function createPlushieMesh(): THREE.Group {
   return g;
 }
 
-export function createBullyMesh(isBoss: boolean, isWinter: boolean): THREE.Group {
-  const scale = isBoss ? 1.65 : 1.0;
+export interface BullyMeshResult {
+  group: THREE.Group;
+  telegraphHalo: THREE.Mesh;
+}
+
+export function createBullyMesh(isBoss: boolean, isWinter: boolean, isLeaper = false): BullyMeshResult {
+  const scale = isBoss ? 1.65 : isLeaper ? 0.92 : 1.0;
   const furMat = new THREE.MeshToonMaterial({
-    color: isWinter ? 0x5c6470 : isBoss ? 0x543c32 : 0x7a6558,
+    color: isWinter ? 0x5c6470 : isBoss ? 0x543c32 : isLeaper ? 0x994d44 : 0x7a6558,
   });
   const faceMat = new THREE.MeshToonMaterial({
     color: isWinter ? 0xcbd5e1 : 0xf2a29b,
@@ -229,7 +249,6 @@ export function createBullyMesh(isBoss: boolean, isWinter: boolean): THREE.Group
     }
   }
 
-  // Arms
   const armGeo = new THREE.CapsuleGeometry(0.13 * scale, 0.42 * scale, 4, 6);
   for (const side of [-1, 1]) {
     const arm = new THREE.Mesh(armGeo, furMat);
@@ -239,7 +258,6 @@ export function createBullyMesh(isBoss: boolean, isWinter: boolean): THREE.Group
     g.add(arm);
   }
 
-  // Boss gold crest / crown hair tuft
   if (isBoss) {
     const crownMat = new THREE.MeshToonMaterial({ color: 0xffbe0b });
     const crest = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.45, 5), crownMat);
@@ -248,8 +266,21 @@ export function createBullyMesh(isBoss: boolean, isWinter: boolean): THREE.Group
     g.add(crest);
   }
 
-  g.add(body, head, face);
-  return g;
+  // Telegraph ring for leaping / boss attacks
+  const haloMat = new THREE.MeshBasicMaterial({
+    color: 0xff595e,
+    transparent: true,
+    opacity: 0.75,
+    side: THREE.DoubleSide,
+  });
+  const telegraphHalo = new THREE.Mesh(new THREE.RingGeometry(0.65 * scale, 0.85 * scale, 16), haloMat);
+  telegraphHalo.rotation.x = -Math.PI / 2;
+  telegraphHalo.position.y = 0.05;
+  telegraphHalo.visible = false;
+  g.add(telegraphHalo);
+
+  g.add(body, head, face, createContactShadow(0.68 * scale));
+  return { group: g, telegraphHalo };
 }
 
 export function createBananaMesh(): THREE.Group {

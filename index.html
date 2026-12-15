@@ -80,27 +80,39 @@
           </div>
         </div>
 
-        <!-- Controls Layer (2.5D One-Handed: Jump + Main Whip/Hug + Typhoon) -->
+        <!-- Controls Layer (2.5D One-Handed: Double Jump + Main Whip/Hug + Typhoon) -->
         <div id="controls-layer" class="controls-layer">
           <div class="onehand-dock">
-            <button id="btn-jump" class="sticker-btn jump-btn">
-              <span class="btn-emoji">⬆️</span>
-              <span class="btn-label">跳躍</span>
+            <button id="btn-jump" class="sticker-btn jump-btn" aria-label="跳躍">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#3a2318" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 19V5"/>
+                <path d="M5 12l7-7 7 7"/>
+              </svg>
+              <span class="btn-label">二段跳</span>
             </button>
 
             <button id="btn-main-action" class="sticker-btn main-action-btn">
               <div class="main-btn-row">
-                <span class="btn-emoji">🦧</span>
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="#e86a24" stroke="#3a2318" stroke-width="2" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9"/>
+                  <ellipse cx="12" cy="14" rx="5.5" ry="4" fill="#f4c095"/>
+                  <circle cx="9.8" cy="10.5" r="1.2" fill="#1e1815" stroke="none"/>
+                  <circle cx="14.2" cy="10.5" r="1.2" fill="#1e1815" stroke="none"/>
+                </svg>
                 <span id="main-btn-top" class="btn-label">短按：前甩公仔</span>
               </div>
               <div class="main-btn-row">
-                <span class="btn-emoji">🫂</span>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="#ff595e" stroke="#3a2318" stroke-width="2" aria-hidden="true">
+                  <path d="M12 21s-7-4.4-9-9.2C1.4 8 4.2 4.5 7.8 4.5c2 0 3.5 1 4.2 2.2.7-1.2 2.2-2.2 4.2-2.2 3.6 0 6.4 3.5 4.8 7.3-2 4.8-9 9.2-9 9.2z"/>
+                </svg>
                 <span id="main-btn-bottom" class="btn-sub-strong">長按：攬實集氣</span>
               </div>
             </button>
 
             <button id="btn-typhoon" class="sticker-btn typhoon-btn hidden">
-              <span class="btn-emoji">🌪️</span>
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" aria-hidden="true">
+                <path d="M4 7c5-3 13-3 16 1-2 3-11 2-13 5 3 2 10 1 11 4-2 2-7 3-10 1"/>
+              </svg>
               <span class="btn-label">大風車!</span>
             </button>
           </div>

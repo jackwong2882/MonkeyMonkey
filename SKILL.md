@@ -1,43 +1,39 @@
 ---
 name: punch-kun-threejs-game
-description: Development skill and technical art specification for the HTML5 / Three.js web game "Hang In There, Punch! (衝呀！パンチくん)". Load when implementing gameplay, 3D visuals, Verlet plushie physics, responsive mobile-first UI, audio/video cutscenes, or GitHub Pages deployment.
+description: Master development skill and technical art specification for "Hang In There, Punch! (衝呀！パンチくん)". Enforces local community skills in .agents/skills/ (threejs-game-director, threejs-gameplay-systems, threejs-aaa-graphics-builder, threejs-game-ui-designer, threejs-qa-release) on every build.
 ---
 
-# 衝呀！パンチくん (Hang In There, Punch!) — Game Development SKILL
+# 衝呀！パンチくん (Hang In There, Punch!) — Master Game SKILL
 
-This `SKILL.md` follows the open Agent Skills specification (`agentskills.io`) and synthesizes community best practices from `threejs-game-skills` and `awesome-gamedev-agent-skills` for building polished, mobile-first HTML5 / Three.js browser games.
+Every edit and build of this project MUST consult and satisfy both this file and the downloaded Three.js community skills in `.agents/skills/`:
+- [threejs-game-director](file:///home/antigravity/jackwong2882/MonkeyMonkey/.agents/skills/threejs-game-director/SKILL.md)
+- [threejs-gameplay-systems](file:///home/antigravity/jackwong2882/MonkeyMonkey/.agents/skills/threejs-gameplay-systems/SKILL.md) & [game-feel.md](file:///home/antigravity/jackwong2882/MonkeyMonkey/.agents/skills/threejs-gameplay-systems/references/game-feel.md)
+- [threejs-aaa-graphics-builder](file:///home/antigravity/jackwong2882/MonkeyMonkey/.agents/skills/threejs-aaa-graphics-builder/SKILL.md) & [authoring-recipes.md](file:///home/antigravity/jackwong2882/MonkeyMonkey/.agents/skills/threejs-aaa-graphics-builder/references/authoring-recipes.md)
+- [threejs-game-ui-designer](file:///home/antigravity/jackwong2882/MonkeyMonkey/.agents/skills/threejs-game-ui-designer/SKILL.md) & [ui-patterns.md](file:///home/antigravity/jackwong2882/MonkeyMonkey/.agents/skills/threejs-game-ui-designer/references/ui-patterns.md)
+- [threejs-qa-release](file:///home/antigravity/jackwong2882/MonkeyMonkey/.agents/skills/threejs-qa-release/SKILL.md)
 
-## 1. Core Architecture & Rendering Rules
-- **Stack**: TypeScript + Vite (`base: './'`) + Three.js.
-- **Renderer Fallback**: Prefer `WebGPURenderer` (from `three/webgpu`) when `navigator.gpu` is available and initializes cleanly; automatically fall back to `WebGLRenderer` (WebGL 2) without blocking startup.
-- **Art Direction Lock**: All 3D materials, lighting, outlines/toon shading, and HUD components must strictly adhere to the user-selected style direction (Style A, B, or C) established in Stage 0.
-- **Playable Loop First**: Build and verify the core movement + Verlet plushie drag + bully monkey collision loop before expanding into multi-stage progression, cutscenes, and audio polish.
+## Non-Negotiable Quality Gates (Checked Before Every Build)
 
-## 2. Physics & Performance Budgets
-- **Lightweight Verlet Plushie Chain**: Simulate the oversized IKEA orangutan plushie using a 4–6 node Verlet spring-chain with distance constraints, ground contact clamping, and centrifugal whip impulse on sharp turns—never import heavy physics engines (Ammo/Cannon/Rapier).
-- **Frame-Time Stability**: Clamp simulation delta time (`const dt = Math.min(rawDt, 0.05)`) to prevent tunneling on tab switches or mobile frame drops.
-- **Pixel Ratio & Object Pooling**: Cap renderer pixel ratio at `Math.min(window.devicePixelRatio, 2)` (and `1.25` in Power-Saving mode). Pool particles (leaves, dust, impact puffs) and stage obstacles to avoid GC pauses.
-- **Live Telemetry**: Expose real-time FPS and frame time (`ms`) updated every `0.5s` inside the top-right Settings modal, alongside Quality (`高畫質` / `省電`) and BGM/SFX toggles.
+### 1. Zero Collision Traps & True Game Feel (`game-feel.md`)
+- **Never soft-lock or rubber-band on obstacles**: Rocks and ledges are **jumpable platforms** (land cleanly on top when descending!). Side impacts trigger a clean forward vault/hop with per-obstacle grace (`graceTimer`) and **never** yank the camera backward.
+- **Trauma-Based ShakeRig & Scaled Hitstop**: Use `trauma²` deterministic shake and scale `gameplayDelta = dt * timeScale` during hitstop while keeping camera damping, tweens (`easeOutBack`), and HUD live in real time.
+- **Double Jump + Responsive Coyote/Buffer**: Support 2-stage jump (double jump in air) + jump input buffer (`120ms`) + coyote time (`100ms`) so mobile taps always feel crisp.
+- **Allocation-Free Hot Loop**: Pool all 3D particles AND reuse/cap floating comic popups cleanly without GC spikes.
 
-## 3. Mobile-First Responsive Controls & Camera
-- **Viewport Safety**: Use `100dvw` / `100dvh`, `touch-action: none`, `user-select: none`, and CSS `env(safe-area-inset-*)` so iOS Safari address bars and notches never obscure HUD or touch controls.
-- **Dynamic Orientation Adaptation**:
-  - **Portrait**: Place virtual joystick and action buttons (`甩公仔 / 攬實`, `大風車`) in the lower half of the screen; pull camera slightly further/higher so Punch-kun and the trailing plushie remain clearly framed above the controls.
-  - **Landscape**: Split controls to left/right thumb zones and adjust camera FOV/distance for wide framing.
-- **Desktop Parity**: Support `WASD` / Arrow keys for movement and `Space` (tap = whip plushie, hold = hug plushie `#がんばれパンチ`).
+### 2. Distinct Authored Stage Biomes (`authoring-recipes.md`)
+- **No recolored identical boxes**: Each of the 5 stages has unique architecture, terrain platforms/bridges/steps, custom sky shader gradient, parallax layers, prop kits, and enemy behaviors:
+  1. **Stage 1 (市川猴山・陽光草坡)**: Tiered grass terraces, zoo moat water pond + lily pads, wooden rope bridge, zoo sign, patrolling young monkeys.
+  2. **Stage 2 (亂石峽谷・木橋棧道)**: Elevated wooden bridges over canyon gaps, multi-tier stone ledges, rolling/bouncing rocks, leaping bullies with `!` telegraph.
+  3. **Stage 3 (黃昏輪胎樂園・高塔夕陽)**: Glowing sunset sky dome + sun disc, tall climbing towers, swinging hanging tires (jump/duck/whip), red lanterns, ambushing troop.
+  4. **Stage 4 (秋楓神社階梯・猴王決戰)**: Crimson/gold maple grove with falling autumn leaves, stone torii gates & stepped temple stairs, stone lanterns, and King Macaque Boss with telegraphed shockwave slams.
+  5. **Stage 5 (寒冬雪夜・《猩球崛起》終章)**: Steel-blue moonlit winter night sky, volumetric-style fog, snow-dusted pines, frozen ice pond, warm flickering keeper lanterns, bowed silent troop flanking a snow canyon, and glowing memorial shrine clearing.
 
-## 4. Emotional Pacing & Cutscene Media
-- **Three-Act Emotional Arc**:
-  1. *Funny*: Comedic inertia of dragging an oversized orangutan plushie that whips, snags on rocks, and smacks bully macaques with cartoon "噗!" effects.
-  2. *Hype*: Holding "Hug (攬實)" when cornered recovers and fills the `#がんばれパンチ` courage gauge; at 100%, trigger "Orangutan Typhoon (猩猩大風車)" with anime speed-lines, leaf vortex, and hype rock/cheer audio.
-  3. *Touching (Winter Finale)*: Gradual slowdown, color desaturation, sprint disabled—only "Hug Plushie" responds. Holding it through the final steps calms the troop into parting respectfully, leading into the memorial tribute cutscene.
-- **iOS-Safe `<video>` Overlays & Audio**:
-  - Unlock `AudioContext` and `<video>` playback on the user's first "開始遊戲" tap.
-  - Pause the `requestAnimationFrame` loop during full-screen `<video playsinline preload="auto">` cutscenes with Traditional Chinese `<track>` subtitles and a "跳過劇情" button.
-  - If Low Power Mode blocks autoplay, automatically show a poster image + manual play button.
-  - Keep external media under `public/assets/videos/` and `public/assets/audio/` loaded via relative paths (`./assets/...`), with Web Audio API procedural synthesis as immediate playable fallback.
+### 3. Procedural Textures, Contact Shadows & Renderer Budgets
+- Generate crisp procedural `CanvasTexture` surfaces (grass, earth path, carved stone, wood grain, maple bark, knit plushie weave, snow) with `THREE.SRGBColorSpace` and proper repeat/filtering.
+- Render soft contact shadow discs under Punch-kun, the plushie, every monkey, rock, and fruit so nothing floats.
+- Prefer `WebGPURenderer` with seamless `WebGLRenderer` (WebGL 2) fallback; cap DPR (`<= 2` high, `<= 1.25` power-save), clamp `dt = Math.min(rawDt, 0.05)`, and expose live 0.5s FPS/ms telemetry in Settings.
 
-## 5. Build & Deployment Verification
-- Verify `npm run build` succeeds with zero TypeScript errors and relative asset paths (`base: './'`).
-- Provide `.github/workflows/deploy.yml` for automated GitHub Pages deployment on push to `main`.
-- Maintain `ASSETS_GUIDE.md` documenting cutscene durations, video generation prompts, and SFX/BGM replacement paths.
+### 4. Mobile-First Responsive UI & Storyteller (`ui-patterns.md`)
+- `100dvw` / `100dvh`, `touch-action: none`, `env(safe-area-inset-*)`.
+- One-handed controls (`⬆️ 跳躍` / `🦧 短按前甩・🫂 長按攬實` / `🌪️ 大風車!`) + desktop keyboard parity (`Space`, `W`/`↑`, `E`).
+- Hand-crafted SVG Japanese manga storyteller panels + iOS-safe `<video>` ending overlay with WebVTT subtitles and heartfelt memorial fallback.

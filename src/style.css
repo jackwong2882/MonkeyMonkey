@@ -93,28 +93,12 @@ body,
 .comic-pop {
   position: absolute;
   font-weight: 900;
-  font-size: clamp(1.3rem, 3.5vw, 2.2rem);
+  font-size: clamp(1.35rem, 3.6vw, 2.25rem);
   color: #ffe14d;
   -webkit-text-stroke: 2px var(--ink);
   text-shadow: 3px 3px 0 var(--ink);
-  transform: translate(-50%, -50%) rotate(-8deg);
-  animation: popBurst 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
   white-space: nowrap;
-}
-
-@keyframes popBurst {
-  0% {
-    opacity: 0;
-    transform: translate(-50%, -40%) scale(0.4) rotate(-14deg);
-  }
-  30% {
-    opacity: 1;
-    transform: translate(-50%, -75%) scale(1.22) rotate(6deg);
-  }
-  100% {
-    opacity: 0;
-    transform: translate(-50%, -135%) scale(0.95) rotate(-4deg);
-  }
+  will-change: transform, top, opacity;
 }
 
 /* Direction B + A Sticker Buttons */

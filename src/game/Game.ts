@@ -3,15 +3,17 @@ import { PlushieChain } from './PlushieChain';
 import { InputManager } from './InputManager';
 import { AudioManager } from './AudioManager';
 import { LEVELS, LevelConfig } from './Levels';
+import { PopupPool, ShakeRig, TweenManager } from './Feel';
 import {
-  addToonOutline,
   createBananaMesh,
   createBullyMesh,
+  createContactShadow,
   createOrangeMesh,
   createPlushieMesh,
   createPunchRig,
   PunchRig,
 } from './Models';
+import { buildStageBiome, RockObstacle, StagePlatform } from './StageBuilder';
 
 interface RendererLike {
   domElement: HTMLCanvasElement;
@@ -20,20 +22,18 @@ interface RendererLike {
   render(scene: THREE.Scene, camera: THREE.Camera): void;
 }
 
-interface RockObstacle {
-  mesh: THREE.Mesh;
-  x: number;
-  radius: number;
-}
-
 interface BullyMonkey {
   mesh: THREE.Group;
+  telegraphHalo: THREE.Mesh;
   pos: THREE.Vector3;
   vel: THREE.Vector3;
   stunTimer: number;
   hp: number;
   maxHp: number;
   isBoss: boolean;
+  isLeaper: boolean;
+  leapCooldown: number;
+  telegraphTimer: number;
   partedOffset: number;
   phaseOffset: number;
 }
@@ -74,9 +74,11 @@ export interface LevelEventCallbacks {
 
 /**
  * 2.5D Side-Scrolling 3D Game Engine for 《衝呀！パンチくん》.
- * - Levels 1-4: Warm Japanese cel-shaded manga look with collectibles, combos, and Monkey Mountain props.
- * - Level 5: Shifts into "War for the Planet of the Apes" snowy cinematic atmosphere.
- * - Genuine forward-arc plushie whip + cute macaque effort grunt SFX + hitstop + star/dust/heart pools.
+ * Implements SKILL.md gates:
+ * - Zero rock-trap / zero camera rubber-band (jumpable rocks + smooth forward vault grace)
+ * - Double jump + jump buffer + coyote time
+ * - 5 distinct stage biomes via StageBuilder + procedural CanvasTextures + contact shadows
+ * - Trauma² ShakeRig, TweenManager, scaled-delta Hitstop, and zero-GC PopupPool
  */
 export class PunchGame {
   private canvas: HTMLCanvasElement;
@@ -89,20 +91,34 @@ export class PunchGame {
   private audio: AudioManager;
   private callbacks: LevelEventCallbacks;
 
-  // Player (2.5D X = progress, Y = jump height)
+  // Feel & Juice Systems
+  private tweens = new TweenManager();
+  private shakeRig = new ShakeRig();
+  private popups: PopupPool;
+  private timeScale = 1;
+  private hitstopRemaining = 0;
+
+  // Player
   private punchRig!: PunchRig;
+  private punchShadow!: THREE.Mesh;
   private punchPos = new THREE.Vector3(0, 0, 0);
   private punchVelY = 0;
   private isGrounded = true;
+  private jumpsRemaining = 2;
+  private coyoteTimer = 0;
+  private jumpBufferTimer = 0;
 
   private plushieGroup!: THREE.Group;
+  private plushieShadow!: THREE.Mesh;
   private plushieChain: PlushieChain;
   private leashLine!: THREE.Line;
   private whipArcMesh!: THREE.Mesh;
 
   // World & Level Objects
   private worldGroup = new THREE.Group();
+  private platforms: StagePlatform[] = [];
   private rocks: RockObstacle[] = [];
+  private animatedProps: { mesh: THREE.Object3D; kind: 'tire' | 'lantern' | 'cloud' | 'water'; phase: number; baseY: number }[] = [];
   private bullies: BullyMonkey[] = [];
   private fruits: CollectibleFruit[] = [];
   private leafPool: ParticleItem[] = [];
@@ -110,7 +126,6 @@ export class PunchGame {
   private starPool: ParticleItem[] = [];
   private dustPool: ParticleItem[] = [];
   private heartPool: ParticleItem[] = [];
-  private groundMat!: THREE.MeshToonMaterial;
 
   // Lighting
   private hemiLight!: THREE.HemisphereLight;
@@ -135,11 +150,9 @@ export class PunchGame {
   private typhoonAngle = 0;
   private whipCooldown = 0;
   private hugTickTimer = 0;
-  private screenShake = 0;
-  private hitstopTimer = 0;
-  private stumbleTimer = 0;
+  private hitGraceTimer = 0;
   private levelCleared = false;
-  private plushieSquash = 1;
+  private camFollowX = 0;
 
   // Telemetry
   private lastTime = 0;
@@ -162,9 +175,10 @@ export class PunchGame {
   private speedLines = document.getElementById('speed-lines')!;
   private winterBanner = document.getElementById('winter-banner')!;
   private winterFill = document.getElementById('winter-progress-fill')!;
-  private popupsLayer = document.getElementById('comic-popups')!;
   private letterboxTop = document.getElementById('letterbox-top')!;
   private letterboxBottom = document.getElementById('letterbox-bottom')!;
+
+  private tmpProj = new THREE.Vector3();
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -179,12 +193,14 @@ export class PunchGame {
     this.onTelemetry = onTelemetry;
     this.callbacks = callbacks;
 
+    this.popups = new PopupPool(document.getElementById('comic-popups')!, 10);
+
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x9bd7ff);
-    this.scene.fog = new THREE.Fog(0x9bd7ff, 20, 56);
+    this.scene.fog = new THREE.Fog(0x9bd7ff, 22, 62);
     this.scene.add(this.worldGroup);
 
-    this.camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 120);
+    this.camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 130);
     this.plushieChain = new PlushieChain(this.punchPos);
   }
 
@@ -195,22 +211,23 @@ export class PunchGame {
 
     this.buildLights();
     this.punchRig = createPunchRig();
-    this.scene.add(this.punchRig.root);
+    this.punchShadow = createContactShadow(0.75);
+    this.scene.add(this.punchRig.root, this.punchShadow);
 
     this.plushieGroup = createPlushieMesh();
-    this.scene.add(this.plushieGroup);
+    this.plushieShadow = createContactShadow(0.9);
+    this.scene.add(this.plushieGroup, this.plushieShadow);
 
     const lineGeo = new THREE.BufferGeometry().setFromPoints(this.plushieChain.nodes.map((n) => n.pos));
     const lineMat = new THREE.LineBasicMaterial({ color: 0x3a2318 });
     this.leashLine = new THREE.Line(lineGeo, lineMat);
     this.scene.add(this.leashLine);
 
-    // Bright comic whip arc slash
-    const arcGeo = new THREE.TorusGeometry(2.1, 0.14, 6, 18, Math.PI * 0.75);
+    const arcGeo = new THREE.TorusGeometry(2.15, 0.16, 6, 18, Math.PI * 0.78);
     const arcMat = new THREE.MeshBasicMaterial({
       color: 0xffe14d,
       transparent: true,
-      opacity: 0.8,
+      opacity: 0.85,
       side: THREE.DoubleSide,
     });
     this.whipArcMesh = new THREE.Mesh(arcGeo, arcMat);
@@ -220,7 +237,6 @@ export class PunchGame {
     this.buildParticlePools();
     this.loadLevel(0);
 
-    // Start background diorama animation loop immediately so Title screen looks alive
     this.running = true;
     this.idleDiorama = true;
     this.lastTime = performance.now();
@@ -257,6 +273,7 @@ export class PunchGame {
       antialias: true,
       powerPreference: 'high-performance',
     });
+    glRenderer.outputColorSpace = THREE.SRGBColorSpace;
     this.backendLabel = 'WebGL 2';
     return glRenderer;
   }
@@ -281,7 +298,7 @@ export class PunchGame {
   }
 
   private buildLights(): void {
-    this.hemiLight = new THREE.HemisphereLight(0xfff5e4, 0x8d6e63, 1.05);
+    this.hemiLight = new THREE.HemisphereLight(0xfff5e4, 0x8d6e63, 1.1);
     this.scene.add(this.hemiLight);
 
     this.dirLight = new THREE.DirectionalLight(0xfff1d6, 1.45);
@@ -304,36 +321,11 @@ export class PunchGame {
       }
     };
 
-    mkPool(
-      this.leafPool,
-      36,
-      new THREE.PlaneGeometry(0.32, 0.18),
-      new THREE.MeshBasicMaterial({ color: 0xf4a261, side: THREE.DoubleSide })
-    );
-    mkPool(
-      this.snowPool,
-      70,
-      new THREE.SphereGeometry(0.09, 6, 6),
-      new THREE.MeshBasicMaterial({ color: 0xffffff })
-    );
-    mkPool(
-      this.starPool,
-      24,
-      new THREE.OctahedronGeometry(0.22, 0),
-      new THREE.MeshBasicMaterial({ color: 0xffe14d })
-    );
-    mkPool(
-      this.dustPool,
-      20,
-      new THREE.SphereGeometry(0.22, 8, 6),
-      new THREE.MeshBasicMaterial({ color: 0xf7e6c4, transparent: true, opacity: 0.75 })
-    );
-    mkPool(
-      this.heartPool,
-      14,
-      new THREE.SphereGeometry(0.14, 8, 8),
-      new THREE.MeshBasicMaterial({ color: 0xff6b8b })
-    );
+    mkPool(this.leafPool, 36, new THREE.PlaneGeometry(0.32, 0.18), new THREE.MeshBasicMaterial({ color: 0xf4a261, side: THREE.DoubleSide }));
+    mkPool(this.snowPool, 70, new THREE.SphereGeometry(0.09, 6, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    mkPool(this.starPool, 24, new THREE.OctahedronGeometry(0.22, 0), new THREE.MeshBasicMaterial({ color: 0xffe14d }));
+    mkPool(this.dustPool, 20, new THREE.SphereGeometry(0.22, 8, 6), new THREE.MeshBasicMaterial({ color: 0xf7e6c4, transparent: true, opacity: 0.75 }));
+    mkPool(this.heartPool, 14, new THREE.SphereGeometry(0.14, 8, 8), new THREE.MeshBasicMaterial({ color: 0xff6b8b }));
   }
 
   private spawnFromPool(
@@ -364,6 +356,11 @@ export class PunchGame {
     }
   }
 
+  private triggerHitstop(durationMs: number): void {
+    this.hitstopRemaining = Math.max(this.hitstopRemaining, durationMs / 1000);
+    this.timeScale = 0.06;
+  }
+
   public loadLevel(index: number): void {
     this.currentLevelIdx = Math.max(0, Math.min(index, LEVELS.length - 1));
     this.levelCfg = LEVELS[this.currentLevelIdx];
@@ -382,28 +379,36 @@ export class PunchGame {
     clearPool(this.starPool);
     clearPool(this.dustPool);
     clearPool(this.heartPool);
+    this.popups.clear();
+    this.tweens.clear();
+    this.shakeRig.reset();
 
-    this.rocks = [];
     this.bullies = [];
     this.fruits = [];
     this.levelCleared = false;
     this.typhoonTimer = 0;
-    this.stumbleTimer = 0;
+    this.hitGraceTimer = 0;
+    this.timeScale = 1;
+    this.hitstopRemaining = 0;
     this.stageKnocks = 0;
     this.stageFruits = 0;
     this.comboCount = 0;
     this.comboTimer = 0;
     this.maxCombo = 0;
-    this.hitstopTimer = 0;
+
     this.punchPos.set(0, 0, 0);
+    this.camFollowX = 0;
     this.punchVelY = 0;
     this.isGrounded = true;
+    this.jumpsRemaining = 2;
+    this.coyoteTimer = 0;
+    this.jumpBufferTimer = 0;
     this.plushieChain.reset(this.punchPos);
 
     const isWinter = !!this.levelCfg.isWinter;
     const sky = new THREE.Color(this.levelCfg.skyColor);
     this.scene.background = sky.clone();
-    this.scene.fog = new THREE.Fog(sky.clone(), isWinter ? 12 : 22, isWinter ? 38 : 58);
+    this.scene.fog = new THREE.Fog(sky.clone(), isWinter ? 14 : 26, isWinter ? 42 : 66);
 
     if (isWinter) {
       this.hemiLight.color.setHex(0xb8c9d9);
@@ -421,7 +426,7 @@ export class PunchGame {
     } else {
       this.hemiLight.color.setHex(0xfff5e4);
       this.hemiLight.groundColor.setHex(0x8d6e63);
-      this.hemiLight.intensity = 1.05;
+      this.hemiLight.intensity = 1.1;
       this.dirLight.color.setHex(0xfff1d6);
       this.dirLight.intensity = 1.45;
       this.letterboxTop.classList.add('hidden');
@@ -433,93 +438,18 @@ export class PunchGame {
       if (!this.idleDiorama) this.audio.setMode('normal');
     }
 
-    // Track ground & zoo border path (deep & thick so portrait screens never show sky below)
-    const trackLen = this.levelCfg.length + 40;
-    this.groundMat = new THREE.MeshToonMaterial({ color: this.levelCfg.groundColor });
-    const ground = new THREE.Mesh(new THREE.BoxGeometry(trackLen, 12, 40), this.groundMat);
-    ground.position.set(trackLen / 2 - 14, -6.0, 9);
-    this.worldGroup.add(ground);
+    // Build distinct 3D Biome (platforms, rocks, sky gradient, props)
+    const built = buildStageBiome(this.worldGroup, this.levelCfg);
+    this.platforms = built.platforms;
+    this.rocks = built.rocks;
+    this.animatedProps = built.animatedProps;
 
-    // Distant stylized Monkey Mountain peaks
-    const peakMat = new THREE.MeshToonMaterial({ color: isWinter ? 0x7c8b99 : 0x8fb996 });
-    for (let x = -8; x < this.levelCfg.length + 24; x += 22) {
-      const peak = new THREE.Mesh(new THREE.ConeGeometry(8, 11, 6), peakMat);
-      peak.position.set(x, 4.5, -14);
-      this.worldGroup.add(peak);
-    }
-
-    // Zoo wooden fence posts + trees + Monkey Mountain tire swings along Z = -3.8..-5.2
-    const woodMat = new THREE.MeshToonMaterial({ color: isWinter ? 0x4b5563 : 0x8d5b3c });
-    const tireMat = new THREE.MeshToonMaterial({ color: 0x2b2d42 });
-    const leafMat = new THREE.MeshToonMaterial({
-      color: isWinter ? 0xcbd5e1 : this.levelCfg.id === 4 ? 0xe76f51 : 0x7cb518,
-    });
-
-    for (let x = -6; x < this.levelCfg.length + 18; x += 6) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 1.3, 6), woodMat);
-      post.position.set(x, 0.65, -3.2);
-      addToonOutline(post, 1.09);
-      this.worldGroup.add(post);
-
-      if (x % 12 === 0) {
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(6, 0.14, 0.12), woodMat);
-        rail.position.set(x + 3, 0.95, -3.2);
-        this.worldGroup.add(rail);
-      }
-
-      if (x % 12 === 6) {
-        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.46, 3.6, 7), woodMat);
-        trunk.position.set(x, 1.8, -5.0);
-        addToonOutline(trunk, 1.06);
-        const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(2.1, 0), leafMat);
-        crown.position.set(x, 4.1, -5.0);
-        addToonOutline(crown, 1.05);
-        this.worldGroup.add(trunk, crown);
-      }
-
-      // Monkey Mountain climbing frame + tire swing
-      if (x % 24 === 12) {
-        const frameTop = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.25, 0.25), woodMat);
-        frameTop.position.set(x, 3.4, -4.1);
-        const leg1 = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 3.4, 6), woodMat);
-        leg1.position.set(x - 1.4, 1.7, -4.1);
-        const leg2 = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 3.4, 6), woodMat);
-        leg2.position.set(x + 1.4, 1.7, -4.1);
-        const tire = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.15, 6, 12), tireMat);
-        tire.position.set(x, 2.0, -4.1);
-        addToonOutline(tire, 1.08);
-        this.worldGroup.add(frameTop, leg1, leg2, tire);
-      }
-    }
-
-    // Finish Goal Arch
-    const postMat = new THREE.MeshToonMaterial({ color: isWinter ? 0xdbeafe : 0xffbe0b });
-    const postL = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 4.4, 8), postMat);
-    postL.position.set(this.levelCfg.length, 2.2, -2.2);
-    const postR = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 4.4, 8), postMat);
-    postR.position.set(this.levelCfg.length, 2.2, 2.2);
-    const banner = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.95, 4.9), postMat);
-    banner.position.set(this.levelCfg.length, 4.2, 0);
-    addToonOutline(banner, 1.05);
-    this.worldGroup.add(postL, postR, banner);
-
-    // Rocks
-    const rockMat = new THREE.MeshToonMaterial({ color: 0x9b8977 });
-    for (let i = 0; i < this.levelCfg.rockCount; i++) {
-      const rx = 14 + (i * (this.levelCfg.length - 20)) / Math.max(1, this.levelCfg.rockCount);
-      const r = 0.85 + (i % 2) * 0.22;
-      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 0), rockMat);
-      rock.position.set(rx, r * 0.5, 0);
-      addToonOutline(rock, 1.07);
-      this.worldGroup.add(rock);
-      this.rocks.push({ mesh: rock, x: rx, radius: r });
-    }
-
-    // Collectibles (Bananas & Oranges along path and jump arcs)
+    // Collectibles (Bananas & Oranges along elevated platforms and jump arcs!)
     for (let i = 0; i < this.levelCfg.collectibleCount; i++) {
       const fx = 8 + (i * (this.levelCfg.length - 14)) / Math.max(1, this.levelCfg.collectibleCount);
-      const nearRock = this.rocks.some((r) => Math.abs(r.x - fx) < 2.2);
-      const fy = nearRock || i % 3 === 1 ? 2.45 : 0.85;
+      const onPlat = this.platforms.find((p) => fx >= p.xMin && fx <= p.xMax);
+      const nearRock = this.rocks.some((r) => Math.abs(r.x - fx) < 2.1);
+      const fy = onPlat ? onPlat.topY + 1.0 : nearRock || i % 3 === 1 ? 2.55 : 0.9;
       const isOrange = i % 3 === 2;
       const mesh = isOrange ? createOrangeMesh() : createBananaMesh();
       const pos = new THREE.Vector3(fx, fy, 0);
@@ -528,25 +458,30 @@ export class PunchGame {
       this.fruits.push({ mesh, pos, collected: false, isOrange, phase: i * 0.7 });
     }
 
-    // Bully Monkeys (or Silent Respectful Troop in Level 5)
+    // Bully Monkeys (Patrollers + Leapers + Level 4 Boss + Level 5 Respectful Troop)
     for (let i = 0; i < this.levelCfg.bullyCount; i++) {
-      const bx = 12 + (i * (this.levelCfg.length - 16)) / Math.max(1, this.levelCfg.bullyCount);
+      const bx = 13 + (i * (this.levelCfg.length - 18)) / Math.max(1, this.levelCfg.bullyCount);
       const isBoss = !!this.levelCfg.hasBoss && i === this.levelCfg.bullyCount - 1;
-      const g = createBullyMesh(isBoss, isWinter);
-      const zPos = isWinter ? (i % 2 === 0 ? -1.45 : 1.45) : 0;
+      const isLeaper = !isWinter && !isBoss && this.levelCfg.id >= 2 && i % 3 === 1;
+      const { group, telegraphHalo } = createBullyMesh(isBoss, isWinter, isLeaper);
+      const zPos = isWinter ? (i % 2 === 0 ? -1.5 : 1.5) : 0;
       const pos = new THREE.Vector3(bx, 0, zPos);
-      g.position.copy(pos);
-      g.rotation.y = 0.28;
-      this.worldGroup.add(g);
+      group.position.copy(pos);
+      group.rotation.y = 0.28;
+      this.worldGroup.add(group);
 
       this.bullies.push({
-        mesh: g,
+        mesh: group,
+        telegraphHalo,
         pos,
         vel: new THREE.Vector3(),
         stunTimer: 0,
         hp: isBoss ? 3 : 1,
         maxHp: isBoss ? 3 : 1,
         isBoss,
+        isLeaper,
+        leapCooldown: 1.5 + (i % 3) * 0.4,
+        telegraphTimer: 0,
         partedOffset: 0,
         phaseOffset: i * 1.1,
       });
@@ -558,18 +493,10 @@ export class PunchGame {
   }
 
   private spawnComicPopup(text: string, worldPos: THREE.Vector3, color = '#ffe14d'): void {
-    const projected = worldPos.clone().add(new THREE.Vector3(0, 1.9, 0)).project(this.camera);
-    const x = (projected.x * 0.5 + 0.5) * window.innerWidth;
-    const y = (-projected.y * 0.5 + 0.5) * window.innerHeight;
-
-    const el = document.createElement('div');
-    el.className = 'comic-pop';
-    el.textContent = text;
-    el.style.left = `${x}px`;
-    el.style.top = `${y}px`;
-    el.style.color = color;
-    this.popupsLayer.appendChild(el);
-    window.setTimeout(() => el.remove(), 680);
+    this.tmpProj.copy(worldPos).add(new THREE.Vector3(0, 1.9, 0)).project(this.camera);
+    const x = (this.tmpProj.x * 0.5 + 0.5) * window.innerWidth;
+    const y = (-this.tmpProj.y * 0.5 + 0.5) * window.innerHeight;
+    this.popups.spawn(text, x, y, color);
   }
 
   public start(levelIdx = 0): void {
@@ -619,6 +546,8 @@ export class PunchGame {
       this.plushieChain.update(0.016, anchor, [], false, false, 0);
       this.plushieGroup.position.copy(this.plushieChain.getHeadPosition());
       this.plushieGroup.rotation.set(0, -1.15, 0.25);
+      this.punchShadow.position.set(0, 0.02, 0);
+      this.plushieShadow.position.set(this.plushieGroup.position.x, 0.02, 0);
       this.camera.position.set(1.5 + Math.sin(t * 0.4) * 0.5, 3.2, 9.5);
       this.camera.lookAt(0.5, 1.1, 0);
       this.renderer.render(this.scene, this.camera);
@@ -627,31 +556,72 @@ export class PunchGame {
 
     if (this.paused) return;
 
-    const dt = Math.min(rawDt, 0.05);
-    if (this.hitstopTimer > 0) {
-      this.hitstopTimer -= dt;
-      this.renderer.render(this.scene, this.camera);
-      return;
-    }
+    const realDt = Math.min(rawDt, 0.05);
 
-    this.update(dt, now * 0.001);
+    // Hitstop decays in REAL time; gameplay uses scaled delta so feel stays crisp!
+    if (this.hitstopRemaining > 0) {
+      this.hitstopRemaining -= realDt;
+      if (this.hitstopRemaining <= 0) this.timeScale = 1;
+    }
+    const gameplayDt = realDt * this.timeScale;
+
+    this.update(gameplayDt, realDt, now * 0.001);
     this.renderer.render(this.scene, this.camera);
   }
 
-  private update(dt: number, elapsedSec: number): void {
+  private getFloorHeightAt(x: number, currentY: number): number {
+    let floor = 0;
+    for (const p of this.platforms) {
+      if (x >= p.xMin && x <= p.xMax && currentY >= p.topY - 0.38) {
+        if (p.topY > floor) floor = p.topY;
+      }
+    }
+    for (const r of this.rocks) {
+      if (Math.abs(x - r.x) < r.radius * 0.9 && currentY >= r.topY - 0.38) {
+        if (r.topY > floor) floor = r.topY;
+      }
+    }
+    return floor;
+  }
+
+  private update(dt: number, realDt: number, elapsedSec: number): void {
     if (this.levelCleared) return;
     const inp = this.input.sample();
+
     if (this.whipCooldown > 0) this.whipCooldown -= dt;
-    if (this.stumbleTimer > 0) this.stumbleTimer -= dt;
+    if (this.hitGraceTimer > 0) this.hitGraceTimer -= dt;
     if (this.comboTimer > 0) {
       this.comboTimer -= dt;
       if (this.comboTimer <= 0) this.comboCount = 0;
     }
 
+    // Animate stage props (clouds, swaying tires, lanterns, water ripples, rolling rocks)
+    for (const prop of this.animatedProps) {
+      if (prop.kind === 'tire') {
+        prop.mesh.rotation.z = Math.sin(elapsedSec * 2.2 + prop.phase) * 0.35;
+      } else if (prop.kind === 'lantern') {
+        prop.mesh.position.y = prop.baseY + Math.sin(elapsedSec * 2.6 + prop.phase) * 0.12;
+      } else if (prop.kind === 'cloud') {
+        prop.mesh.position.y = prop.baseY + Math.sin(elapsedSec * 0.8 + prop.phase) * 0.25;
+      } else if (prop.kind === 'water') {
+        const s = 1 + Math.sin(elapsedSec * 2.5 + prop.phase) * 0.03;
+        prop.mesh.scale.set(s, 1, s);
+      }
+    }
+
+    for (const r of this.rocks) {
+      if (r.graceTimer > 0) r.graceTimer -= dt;
+      if (r.movingAmp && r.movingAmp > 0) {
+        r.x = r.baseX + Math.sin(elapsedSec * 2.0 + (r.movingPhase ?? 0)) * r.movingAmp;
+        r.mesh.position.x = r.x;
+        r.mesh.rotation.z -= Math.cos(elapsedSec * 2.0 + (r.movingPhase ?? 0)) * dt * 2.5;
+      }
+    }
+
     const isWinter = !!this.levelCfg.isWinter;
     const progress = Math.min(1, Math.max(0, this.punchPos.x / this.levelCfg.length));
 
-    // 1. Movement & Winter Slowdown
+    // 1. Movement & Jump Physics (Double Jump + Coyote + Buffer + Zero Rock Trap!)
     if (isWinter) {
       const slowSpeed = THREE.MathUtils.lerp(2.9, 1.15, progress);
       if (inp.isHugging) {
@@ -677,49 +647,84 @@ export class PunchGame {
       }
     } else {
       const speed =
-        this.stumbleTimer > 0
-          ? 1.5
-          : this.typhoonTimer > 0
+        this.typhoonTimer > 0
           ? this.levelCfg.runSpeed * 1.38
           : inp.isHugging
-          ? 1.5
+          ? 1.8
           : this.levelCfg.runSpeed;
       this.punchPos.x += speed * dt;
 
-      // Running dust puffs
-      if (this.isGrounded && !inp.isHugging && Math.random() < 0.25) {
+      if (this.isGrounded && !inp.isHugging && Math.random() < 0.24) {
         this.spawnFromPool(this.dustPool, this.punchPos.clone().add(new THREE.Vector3(-0.3, 0.15, 0)), 1, 0.35, 1.5, 1.0, 0.4);
       }
 
-      // Jump
-      if (inp.jumpTriggered && this.isGrounded) {
-        this.punchVelY = 11.2;
-        this.isGrounded = false;
-        this.audio.playJump();
-        this.spawnFromPool(this.dustPool, this.punchPos.clone().add(new THREE.Vector3(0, 0.15, 0)), 4, 0.38, 3.0, 1.2, 1.2);
+      // Coyote + Jump Buffer
+      if (this.isGrounded) {
+        this.coyoteTimer = 0.1;
+      } else {
+        this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
+      }
+      if (inp.jumpTriggered) {
+        this.jumpBufferTimer = 0.14;
+      } else {
+        this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
       }
 
-      if (!this.isGrounded) {
-        this.punchPos.y += this.punchVelY * dt;
-        this.punchVelY -= 26.5 * dt;
-        if (this.punchPos.y <= 0) {
-          this.punchPos.y = 0;
-          this.punchVelY = 0;
-          this.isGrounded = true;
-          this.spawnFromPool(this.dustPool, this.punchPos.clone().add(new THREE.Vector3(0, 0.15, 0)), 3, 0.3, 2.4, 0.8, 1.0);
+      if (this.jumpBufferTimer > 0 && (this.coyoteTimer > 0 || this.jumpsRemaining > 0)) {
+        this.punchVelY = this.jumpsRemaining === 2 ? 11.4 : 10.2;
+        this.isGrounded = false;
+        this.coyoteTimer = 0;
+        this.jumpBufferTimer = 0;
+        this.jumpsRemaining = Math.max(0, this.jumpsRemaining - 1);
+        this.audio.playJump();
+        this.tweens.squash(this.punchRig.bodyGroup, 1.24, 0.16);
+        this.spawnFromPool(this.dustPool, this.punchPos.clone().add(new THREE.Vector3(0, 0.15, 0)), 4, 0.36, 3.0, 1.2, 1.2);
+      }
+
+      // Gravity & Platform/Rock Landing
+      const floorY = this.getFloorHeightAt(this.punchPos.x, this.punchPos.y);
+      this.punchPos.y += this.punchVelY * dt;
+      this.punchVelY -= 26.5 * dt;
+
+      if (this.punchPos.y <= floorY && this.punchVelY <= 0) {
+        if (!this.isGrounded && this.punchVelY < -4) {
+          this.tweens.squash(this.punchRig.bodyGroup, 0.78, 0.16);
+          this.spawnFromPool(this.dustPool, this.punchPos.clone().add(new THREE.Vector3(0, floorY + 0.12, 0)), 3, 0.3, 2.4, 0.8, 1.0);
+        }
+        this.punchPos.y = floorY;
+        this.punchVelY = 0;
+        this.isGrounded = true;
+        this.jumpsRemaining = 2;
+      } else if (this.punchPos.y > floorY + 0.05) {
+        this.isGrounded = false;
+      }
+
+      // Smooth Rock Side Vault (NEVER gets stuck or rubber-bands backward!)
+      for (const r of this.rocks) {
+        if (r.graceTimer > 0) continue;
+        const dx = Math.abs(this.punchPos.x - r.x);
+        if (dx < r.radius * 0.72 && this.punchPos.y < r.topY - 0.35 && this.typhoonTimer <= 0) {
+          r.graceTimer = 1.15;
+          this.punchVelY = 7.6;
+          this.isGrounded = false;
+          this.shakeRig.addTrauma(0.22);
+          this.tweens.squash(this.punchRig.bodyGroup, 0.75, 0.18);
+          this.audio.playSnag();
+          this.spawnComicPopup('哎呀!', this.punchPos, '#93c5fd');
         }
       }
 
-      // Forward Whip Plushie (tap) -> arcs to FRONT (+X) + monkey effort SFX!
+      // Forward Whip Plushie (tap)
       if (inp.whipTriggered && this.whipCooldown <= 0) {
-        this.whipCooldown = 0.4;
+        this.whipCooldown = 0.38;
         this.plushieChain.triggerForwardWhip();
         this.audio.playWhip();
+        this.tweens.squash(this.plushieGroup, 1.25, 0.18);
       }
 
       // Hug Plushie (hold) -> charge #がんばれパンチ
       if (inp.isHugging && this.typhoonTimer <= 0) {
-        this.courage = Math.min(100, this.courage + dt * 40);
+        this.courage = Math.min(100, this.courage + dt * 42);
         this.hugTickTimer += dt;
         if (this.hugTickTimer > 0.32) {
           this.hugTickTimer = 0;
@@ -733,6 +738,7 @@ export class PunchGame {
         this.courage = 0;
         this.typhoonTimer = 5.0;
         this.speedLines.classList.remove('hidden');
+        this.shakeRig.addTrauma(0.45);
         this.audio.playTyphoonStart();
         this.audio.setMode('typhoon');
         this.spawnComicPopup('猩猩大風車!!', this.punchPos, '#ff595e');
@@ -752,22 +758,9 @@ export class PunchGame {
       } else {
         this.punchRig.root.rotation.y = -0.28;
       }
-
-      // Rock collision
-      for (const r of this.rocks) {
-        if (Math.abs(this.punchPos.x - r.x) < r.radius * 0.72 && this.punchPos.y < r.radius * 0.82) {
-          if (this.stumbleTimer <= 0 && this.typhoonTimer <= 0) {
-            this.stumbleTimer = 0.42;
-            this.punchPos.x -= 1.25;
-            this.screenShake = 0.16;
-            this.audio.playSnag();
-            this.spawnComicPopup('哎呀!', this.punchPos, '#93c5fd');
-          }
-        }
-      }
     }
 
-    // 2. Expressive Punch-kun Animation (legs, arms, tail, scarf)
+    // 2. Expressive Punch-kun Animation + Contact Shadow
     const runFreq = isWinter ? 6 : 15;
     const isMoving = !isWinter || inp.isHugging;
     const swing = isMoving ? Math.sin(elapsedSec * runFreq) : 0;
@@ -781,9 +774,12 @@ export class PunchGame {
     this.punchRig.armR.rotation.z = inp.isHugging ? 0.85 : swing * 0.55;
     this.punchRig.tail.rotation.z = -0.75 + Math.sin(elapsedSec * 8) * 0.22;
     this.punchRig.scarfTail.rotation.z = Math.PI * 0.65 + Math.sin(elapsedSec * 14) * 0.18;
-    this.punchRig.bodyGroup.rotation.z = this.stumbleTimer > 0 ? 0.25 : inp.isHugging ? -0.18 : -0.08;
 
-    // 3. Update Verlet Plushie Chain + Whip Arc Ribbon
+    const shadowScale = Math.max(0.45, 1 - this.punchPos.y * 0.14);
+    this.punchShadow.position.set(this.punchPos.x, 0.02, 0);
+    this.punchShadow.scale.setScalar(shadowScale);
+
+    // 3. Update Verlet Plushie Chain + Whip Arc
     const anchor = this.punchPos.clone().add(new THREE.Vector3(0.18, 0.62, 0));
     const snagged = this.plushieChain.update(
       dt,
@@ -801,17 +797,16 @@ export class PunchGame {
     const plushHead = this.plushieChain.getHeadPosition();
     const plushMid = this.plushieChain.getMidPosition();
     this.plushieGroup.position.copy(plushHead);
-    // Keep orangutan's cute face angled toward camera while leaning along the drag/whip vector
     const tiltZ = Math.atan2(plushMid.y - plushHead.y, plushMid.x - plushHead.x) * 0.35;
     this.plushieGroup.rotation.set(0, -1.15, inp.isHugging ? -0.15 : 0.25 + tiltZ);
-    this.plushieSquash = THREE.MathUtils.lerp(this.plushieSquash, 1, 0.18);
-    this.plushieGroup.scale.set(this.plushieSquash, 2 - this.plushieSquash, this.plushieSquash);
+    this.plushieShadow.position.set(plushHead.x, 0.02, plushHead.z);
+    this.plushieShadow.scale.setScalar(Math.max(0.45, 1 - plushHead.y * 0.14));
     this.leashLine.geometry.setFromPoints(this.plushieChain.nodes.map((n) => n.pos));
 
     if (this.plushieChain.isWhipping()) {
       this.whipArcMesh.visible = true;
       this.whipArcMesh.position.copy(anchor);
-      this.whipArcMesh.rotation.z = THREE.MathUtils.lerp(0.6, -0.8, this.plushieChain.getWhipProgress());
+      this.whipArcMesh.rotation.z = THREE.MathUtils.lerp(0.65, -0.85, this.plushieChain.getWhipProgress());
     } else {
       this.whipArcMesh.visible = false;
     }
@@ -823,18 +818,19 @@ export class PunchGame {
       f.mesh.position.y = f.pos.y + Math.sin(elapsedSec * 3.5 + f.phase) * 0.14;
 
       const d = Math.hypot(this.punchPos.x - f.pos.x, this.punchPos.y + 0.8 - f.pos.y);
-      if (d < 1.35) {
+      if (d < 1.45) {
         f.collected = true;
         f.mesh.visible = false;
         this.stageFruits++;
         this.courage = Math.min(100, this.courage + (f.isOrange ? 16 : 12));
         this.audio.playCollect();
+        this.shakeRig.addTrauma(0.14);
         this.spawnFromPool(this.starPool, f.pos, 4, 0.45, 4, 3.2, 2);
         this.spawnComicPopup(f.isOrange ? '🍊 +16%' : '🍌 +12%', f.pos, '#ffe14d');
       }
     }
 
-    // 5. Update Bully Monkeys & Plushie Smack Hitbox
+    // 5. Update Bully Monkeys (Patrollers, Telegraphed Leapers, Boss, Winter Troop)
     const isAttacking = this.plushieChain.isWhipping() || this.typhoonTimer > 0;
     for (const b of this.bullies) {
       if (isWinter) {
@@ -842,56 +838,91 @@ export class PunchGame {
           const sign = b.pos.z >= 0 ? 1 : -1;
           b.partedOffset = THREE.MathUtils.lerp(b.partedOffset, sign * 2.3, 0.06);
           b.mesh.position.set(b.pos.x, 0, b.pos.z + b.partedOffset);
-          b.mesh.rotation.x = 0.25; // Respectful bow
+          b.mesh.rotation.x = 0.25;
         }
         continue;
       }
 
       if (b.stunTimer > 0) {
         b.stunTimer -= dt;
+        b.telegraphHalo.visible = false;
         b.pos.addScaledVector(b.vel, dt);
-        b.vel.multiplyScalar(0.92);
+        b.vel.y -= 18 * dt;
+        if (b.pos.y < 0) {
+          b.pos.y = 0;
+          b.vel.x *= 0.86;
+          b.vel.y = 0;
+        }
         b.mesh.rotation.z -= dt * 11;
       } else {
         b.mesh.rotation.z = 0;
-        if (b.pos.x - this.punchPos.x < 13 && b.pos.x > this.punchPos.x - 3) {
-          b.pos.x -= (b.isBoss ? 1.35 : 2.15) * dt;
-          b.mesh.position.y = Math.abs(Math.sin(elapsedSec * 9 + b.phaseOffset)) * 0.1;
+        const distToPlayer = b.pos.x - this.punchPos.x;
+
+        if (distToPlayer < 13 && distToPlayer > -3) {
+          // Leaper or Boss telegraphed hop!
+          if ((b.isLeaper || b.isBoss) && distToPlayer > 1.5 && distToPlayer < 8.5) {
+            b.leapCooldown -= dt;
+            if (b.leapCooldown <= 0.45 && b.leapCooldown > 0) {
+              b.telegraphHalo.visible = true;
+              const pulse = 1 + Math.sin(elapsedSec * 25) * 0.15;
+              b.telegraphHalo.scale.setScalar(pulse);
+            } else if (b.leapCooldown <= 0) {
+              b.telegraphHalo.visible = false;
+              b.leapCooldown = b.isBoss ? 2.1 : 2.6;
+              b.vel.set(-4.2, 6.8, 0);
+            }
+          }
+
+          if (b.pos.y > 0 || b.vel.y > 0) {
+            b.pos.addScaledVector(b.vel, dt);
+            b.vel.y -= 20 * dt;
+            if (b.pos.y <= 0) {
+              b.pos.y = 0;
+              b.vel.set(0, 0, 0);
+            }
+          } else {
+            b.pos.x -= (b.isBoss ? 1.45 : 2.2) * dt;
+          }
         }
-        if (Math.abs(b.pos.x - this.punchPos.x) < 1.05 && this.punchPos.y < 1.0 && !isAttacking) {
+
+        // Player contact check (non-blocking pushback grace, never traps!)
+        if (Math.abs(b.pos.x - this.punchPos.x) < 1.0 && Math.abs(this.punchPos.y - b.pos.y) < 1.1 && !isAttacking) {
           if (inp.isHugging) {
-            this.courage = Math.min(100, this.courage + dt * 34);
-          } else if (this.stumbleTimer <= 0) {
-            this.stumbleTimer = 0.42;
-            this.punchPos.x -= 1.35;
-            this.screenShake = 0.18;
+            this.courage = Math.min(100, this.courage + dt * 36);
+          } else if (this.hitGraceTimer <= 0) {
+            this.hitGraceTimer = 0.85;
+            this.punchVelY = 6.2;
+            this.isGrounded = false;
+            this.shakeRig.addTrauma(0.28);
+            this.tweens.squash(this.punchRig.bodyGroup, 0.78, 0.18);
             this.audio.playSnag();
+            this.spawnComicPopup('好痛!', this.punchPos, '#ff9f7f');
           }
         }
       }
 
-      // Generous Whip Hitbox: check both plushHead and forward sweep zone!
+      // Plushie Whip / Typhoon Hitbox
       const distToPlush = b.pos.distanceTo(plushHead);
       const inFrontSweep =
         this.plushieChain.isWhipping() &&
         b.pos.x >= this.punchPos.x - 0.5 &&
-        b.pos.x <= this.punchPos.x + 3.4 &&
-        Math.abs(this.punchPos.y - b.pos.y) < 1.8;
+        b.pos.x <= this.punchPos.x + 3.6 &&
+        Math.abs(this.punchPos.y - b.pos.y) < 1.9;
 
-      if ((distToPlush < (b.isBoss ? 2.2 : 1.85) || inFrontSweep) && isAttacking && b.stunTimer <= 0) {
+      if ((distToPlush < (b.isBoss ? 2.3 : 1.9) || inFrontSweep) && isAttacking && b.stunTimer <= 0) {
         b.hp--;
-        b.vel.set(this.typhoonTimer > 0 ? 19 : 14, 6.2, (Math.random() - 0.5) * 4);
+        b.vel.set(this.typhoonTimer > 0 ? 18 : 13, 6.5, (Math.random() - 0.5) * 3);
         b.stunTimer = b.hp > 0 ? 0.55 : 2.2;
         this.knockCount++;
         this.stageKnocks++;
         this.comboCount++;
-        this.comboTimer = 2.4;
+        this.comboTimer = 2.6;
         if (this.comboCount > this.maxCombo) this.maxCombo = this.comboCount;
 
         this.courage = Math.min(100, this.courage + 22);
-        this.screenShake = 0.24;
-        this.hitstopTimer = this.typhoonTimer > 0 || b.isBoss ? 0.048 : 0.032;
-        this.plushieSquash = 1.35;
+        this.shakeRig.addTrauma(this.typhoonTimer > 0 || b.isBoss ? 0.55 : 0.38);
+        this.triggerHitstop(this.typhoonTimer > 0 || b.isBoss ? 75 : 45);
+        this.tweens.squash(this.plushieGroup, 0.72, 0.22);
         this.audio.playPoofHit(this.comboCount);
 
         this.spawnFromPool(this.leafPool, b.pos.clone().add(new THREE.Vector3(0, 0.8, 0)), 6, 0.7, 7, 4, 4);
@@ -908,12 +939,8 @@ export class PunchGame {
         this.spawnComicPopup(label, b.pos, this.comboCount >= 2 ? '#ff9f1c' : '#ffe14d');
       }
 
-      if (b.stunTimer > 0) {
-        b.mesh.position.set(b.pos.x, Math.max(0, Math.sin(b.stunTimer * 6) * 1.5), b.pos.z);
-      } else {
-        b.mesh.position.x = b.pos.x;
-        b.mesh.position.z = b.pos.z;
-      }
+      const walkBob = b.stunTimer <= 0 && b.pos.y <= 0.01 ? Math.abs(Math.sin(elapsedSec * 9 + b.phaseOffset)) * 0.09 : 0;
+      b.mesh.position.set(b.pos.x, b.pos.y + walkBob, b.pos.z);
     }
 
     // 6. Update Pooled Particles
@@ -939,20 +966,20 @@ export class PunchGame {
     updatePool(this.heartPool, 1.5, 0);
     updatePool(this.snowPool, 0, 0);
 
-    // 7. 2.5D Side-View Camera Follow
+    // 7. Real-Time Feel Updates (Tweens, Monotonic Smooth Camera, Trauma Shake, PopupPool)
+    this.tweens.update(realDt);
+    this.popups.update(realDt);
+
     const isPortrait = window.innerWidth < window.innerHeight;
-    const camZ = isPortrait ? 13.8 : 11.4;
+    const camZ = isPortrait ? 14.0 : 11.4;
     const camY = isPortrait ? 4.4 : 3.6;
-    const targetCamPos = new THREE.Vector3(this.punchPos.x + (isPortrait ? 2.0 : 3.2), camY, camZ);
+    const lookAhead = isPortrait ? 2.1 : 3.3;
 
-    if (this.screenShake > 0) {
-      this.screenShake -= dt;
-      targetCamPos.x += (Math.random() - 0.5) * 0.34;
-      targetCamPos.y += (Math.random() - 0.5) * 0.34;
-    }
-
-    this.camera.position.lerp(targetCamPos, 0.14);
-    this.camera.lookAt(this.punchPos.x + (isPortrait ? 1.8 : 2.8), 1.3, 0);
+    // Monotonic smooth camera follow: never yanks backward cleanly on bumps!
+    this.camFollowX = THREE.MathUtils.lerp(this.camFollowX, Math.max(this.camFollowX - 0.5, this.punchPos.x), 0.14);
+    this.camera.position.set(this.camFollowX + lookAhead, camY + this.punchPos.y * 0.25, camZ);
+    this.camera.lookAt(this.camFollowX + lookAhead * 0.88, 1.35 + this.punchPos.y * 0.2, 0);
+    this.shakeRig.update(realDt, this.camera);
 
     // 8. Check Level Goal Reached!
     if (this.punchPos.x >= this.levelCfg.length && !this.levelCleared) {
@@ -963,8 +990,11 @@ export class PunchGame {
       } else {
         this.audio.playLevelClear();
         const totalFruits = Math.max(1, this.levelCfg.collectibleCount);
-        const ratio = (this.stageFruits / totalFruits + Math.min(1, this.stageKnocks / Math.max(1, this.levelCfg.bullyCount))) / 2;
-        const stars = ratio >= 0.72 ? 3 : ratio >= 0.38 ? 2 : 1;
+        const ratio =
+          (this.stageFruits / totalFruits +
+            Math.min(1, this.stageKnocks / Math.max(1, this.levelCfg.bullyCount))) /
+          2;
+        const stars = ratio >= 0.7 ? 3 : ratio >= 0.35 ? 2 : 1;
         this.callbacks.onLevelClear({
           levelIndex: this.currentLevelIdx,
           knocks: this.stageKnocks,
