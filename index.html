@@ -9,6 +9,11 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>衝呀！パンチくん — Hang In There, Punch!</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%23ff9f1c' stroke='%233a2318' stroke-width='4'/%3E%3Ccircle cx='32' cy='35' r='18' fill='%23ffcfb3'/%3E%3Ccircle cx='25' cy='30' r='3.5' fill='%231e1815'/%3E%3Ccircle cx='39' cy='30' r='3.5' fill='%231e1815'/%3E%3Cpath d='M26 41 Q32 46 38 41' fill='none' stroke='%231e1815' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E"
+    />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -45,14 +50,15 @@
 
             <!-- Level Goal Progress -->
             <div class="level-progress-row">
-              <span id="act-badge" class="act-badge">第 1 關：初入猴山</span>
+              <span id="act-badge" class="act-badge">第1關 初入猴山</span>
               <span id="level-progress-text" class="progress-pct">0%</span>
             </div>
             <div class="level-progress-track">
               <div id="level-progress-fill" class="level-progress-fill"></div>
             </div>
             <div class="status-row">
-              <span id="score-badge" class="score-badge">擊飛: 0</span>
+              <span id="combo-badge" class="combo-badge hidden">2 COMBO!</span>
+              <span id="score-badge" class="score-badge">擊飛: 0 · 🍎: 0</span>
             </div>
           </div>
 
@@ -107,7 +113,7 @@
           <div id="comic-chapter-tag" class="manga-chapter-tag">第 1 話</div>
           <div id="comic-panel-box" class="manga-panel">
             <div id="comic-sfx" class="manga-sfx"></div>
-            <div id="comic-art" class="manga-art">🐒🧡🦧</div>
+            <div id="comic-art" class="manga-art"></div>
             <div class="manga-bubble">
               <span id="comic-speaker" class="manga-speaker">旁白</span>
               <p id="comic-caption" class="manga-caption"></p>
@@ -120,6 +126,30 @@
         </div>
       </div>
 
+      <!-- Stage Clear Summary Modal -->
+      <div id="clear-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+        <div class="modal-card clear-card">
+          <div class="title-badge">STAGE CLEAR!</div>
+          <h2 id="clear-title" class="clear-title">第 1 關 過關！</h2>
+          <div id="clear-stars" class="clear-stars">★★★</div>
+          <div class="telemetry-box">
+            <div class="telemetry-item">
+              <span class="telemetry-label">擊飛猴群</span>
+              <span id="clear-knocks" class="telemetry-value">0</span>
+            </div>
+            <div class="telemetry-item">
+              <span class="telemetry-label">收集水果</span>
+              <span id="clear-fruits" class="telemetry-value">0 / 10</span>
+            </div>
+            <div class="telemetry-item">
+              <span class="telemetry-label">最高連擊</span>
+              <span id="clear-combo" class="telemetry-value">0</span>
+            </div>
+          </div>
+          <button id="btn-next-level" class="sticker-btn start-btn">前往下一關 ▶</button>
+        </div>
+      </div>
+
       <!-- Title / Start Overlay -->
       <div id="start-overlay" class="overlay-screen">
         <div class="title-card">
@@ -127,9 +157,9 @@
           <h1 class="game-title">衝呀！パンチくん</h1>
           <p class="game-subtitle">Hang In There, Punch! — 2.5D 橫向五關物語版</p>
           <ul class="feature-list">
-            <li>📖 <strong>日漫說書</strong>：每關穿插日系漫畫分鏡，訴說 パンチくん 的心路歷程</li>
-            <li>🦧 <strong>搞笑前甩</strong>：<strong>短按</strong>主按鍵（或空白鍵）發出可愛猴叫把公仔向前甩飛</li>
-            <li>🔥 <strong>熱血大風車</strong>：<strong>長按</strong>「攬實」集滿 <code>#がんばれパンチ</code> 吹飛猴群</li>
+            <li>📖 <strong>日漫說書</strong>：手繪感漫畫分鏡，訴說 パンチくん 與大毛公仔的故事</li>
+            <li>🦧 <strong>搞笑前甩</strong>：<strong>短按</strong>主按鍵（或空白鍵）發出可愛猴叫向前甩飛公仔</li>
+            <li>🔥 <strong>熱血大風車</strong>：<strong>長按</strong>「攬實」或吃香蕉集滿 <code>#がんばれパンチ</code> 吹飛全場</li>
             <li>❄️ <strong>終章電影感</strong>：第 5 關切換《猩球崛起》風雪冷峻氛圍與感人悼念</li>
           </ul>
           <button id="btn-start" class="sticker-btn start-btn">▶ 開始物語！</button>
@@ -141,7 +171,7 @@
       <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
         <div class="modal-card">
           <div class="modal-header">
-            <h2>⚙️ 遊戲設定</h2>
+            <h2>⚙️ 遊戲設定與選關</h2>
             <button id="btn-close-settings" class="sticker-btn mini-btn">✕</button>
           </div>
           <div class="telemetry-box">
@@ -170,6 +200,16 @@
             <span>卡通音效 (SFX)</span>
             <button id="btn-sfx" class="sticker-btn toggle-btn">開啟</button>
           </div>
+          <div class="stage-select-box">
+            <span class="stage-select-label">快速跳轉關卡</span>
+            <div class="stage-pills">
+              <button class="sticker-btn stage-pill" data-level="0">1</button>
+              <button class="sticker-btn stage-pill" data-level="1">2</button>
+              <button class="sticker-btn stage-pill" data-level="2">3</button>
+              <button class="sticker-btn stage-pill" data-level="3">4</button>
+              <button class="sticker-btn stage-pill" data-level="4">5 ❄️</button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -191,6 +231,14 @@
             default
           />
         </video>
+        <div id="video-play-prompt" class="memorial-fallback hidden">
+          <div class="memorial-card">
+            <div class="memorial-flowers">🎬 ❄️ 🦧</div>
+            <h2>終章紀念影片已準備好</h2>
+            <p>您的瀏覽器目前為省電或靜音限制模式，請點擊下方按鈕播放有聲結局短片。</p>
+            <button id="btn-manual-play-video" class="sticker-btn start-btn">▶ 播放紀念短片</button>
+          </div>
+        </div>
         <div id="memorial-fallback" class="memorial-fallback hidden">
           <div class="memorial-card">
             <div class="memorial-flowers">🌼 🍊 🍌 🌸</div>
@@ -204,7 +252,10 @@
             <p class="memorial-note">
               （預留 <code>public/assets/videos/ending_tribute.mp4</code> 有聲過場影片位置）
             </p>
-            <button id="btn-replay" class="sticker-btn start-btn">↻ 從第 1 關再玩一次</button>
+            <div class="memorial-actions">
+              <button id="btn-rewatch-comic" class="sticker-btn toggle-btn">📖 重看終章漫畫</button>
+              <button id="btn-replay" class="sticker-btn start-btn">↻ 從第 1 關再玩一次</button>
+            </div>
           </div>
         </div>
         <button id="btn-skip-cutscene" class="sticker-btn skip-btn">跳過劇情 ⏭</button>

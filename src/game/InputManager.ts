@@ -8,7 +8,7 @@ export interface InputState {
 /**
  * 2.5D Side-Scroller One-Handed Input Manager:
  * - Main Dual-Action Button: Tap (< 210ms) = Forward Whip Plushie; Hold (>= 210ms) = Hug Plushie.
- * - Jump Button (or tap canvas / W / ArrowUp): Jump over rocks.
+ * - Jump Button (or tap canvas / W / ArrowUp): Jump over rocks & grab fruit arcs.
  * - Typhoon Button (when 100%) or E / Enter: Orangutan Typhoon.
  * - Desktop Spacebar mirrors Tap = Whip / Hold = Hug.
  */
@@ -25,6 +25,7 @@ export class InputManager {
   private jumpQueued = false;
   private typhoonQueued = false;
 
+  public active = true;
   private mainBtn: HTMLElement;
 
   constructor() {
@@ -33,9 +34,20 @@ export class InputManager {
     this.bindButtons();
   }
 
+  public clearState(): void {
+    this.btnIsDown = false;
+    this.btnHeldHug = false;
+    this.spaceIsDown = false;
+    this.spaceHeldHug = false;
+    this.whipQueued = false;
+    this.jumpQueued = false;
+    this.typhoonQueued = false;
+    this.mainBtn.classList.remove('is-pressed', 'is-hugging');
+  }
+
   private bindKeyboard(): void {
     window.addEventListener('keydown', (e) => {
-      if (e.repeat) return;
+      if (!this.active || e.repeat) return;
       const code = e.code;
 
       if (code === 'Space') {
@@ -54,7 +66,7 @@ export class InputManager {
     window.addEventListener('keyup', (e) => {
       const code = e.code;
       if (code === 'Space') {
-        if (this.spaceIsDown && performance.now() - this.spaceDownAt < 210 && !this.spaceHeldHug) {
+        if (this.active && this.spaceIsDown && performance.now() - this.spaceDownAt < 210 && !this.spaceHeldHug) {
           this.whipQueued = true;
         }
         this.spaceIsDown = false;
@@ -66,6 +78,7 @@ export class InputManager {
   private bindButtons(): void {
     this.mainBtn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      if (!this.active) return;
       this.mainBtn.classList.add('is-pressed');
       this.btnIsDown = true;
       this.btnDownAt = performance.now();
@@ -75,7 +88,7 @@ export class InputManager {
     const releaseMain = () => {
       if (!this.btnIsDown) return;
       this.mainBtn.classList.remove('is-pressed', 'is-hugging');
-      if (performance.now() - this.btnDownAt < 210 && !this.btnHeldHug) {
+      if (this.active && performance.now() - this.btnDownAt < 210 && !this.btnHeldHug) {
         this.whipQueued = true;
       }
       this.btnIsDown = false;
@@ -89,6 +102,7 @@ export class InputManager {
     const jumpBtn = document.getElementById('btn-jump')!;
     jumpBtn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      if (!this.active) return;
       jumpBtn.classList.add('is-pressed');
       this.jumpQueued = true;
     });
@@ -96,20 +110,25 @@ export class InputManager {
     jumpBtn.addEventListener('pointerup', releaseJump);
     jumpBtn.addEventListener('pointercancel', releaseJump);
 
-    // Tapping the game canvas also jumps for effortless one-thumb play
     const canvas = document.getElementById('game-canvas')!;
     canvas.addEventListener('pointerdown', () => {
+      if (!this.active) return;
       this.jumpQueued = true;
     });
 
     const typhoonBtn = document.getElementById('btn-typhoon')!;
     typhoonBtn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      if (!this.active) return;
       this.typhoonQueued = true;
     });
   }
 
   public sample(): InputState {
+    if (!this.active) {
+      return { jumpTriggered: false, isHugging: false, whipTriggered: false, typhoonTriggered: false };
+    }
+
     const now = performance.now();
     if (this.btnIsDown && now - this.btnDownAt >= 210) {
       this.btnHeldHug = true;
