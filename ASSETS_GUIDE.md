@@ -9,7 +9,7 @@
 | `intro_story.mp4` | 6–8 秒 | 首次進入猴山（可選） | Warm cel-shaded Japanese anime style with thick dark-brown outlines, a tiny baby Japanese macaque monkey holding an oversized orange IKEA orangutan plushie toy by the arm on a sunlit zoo monkey mountain, gentle wind, heartwarming |
 | `ending_tribute.mp4` | 8–12 秒 | 第 5 關寒冬終章走完最後幾步後 | Soft desaturated winter watercolor anime style, gentle falling snow on a quiet zoo monkey mountain, troop of Japanese macaques bowing respectfully, a zookeeper gently placing an oversized orange orangutan plushie beside the resting baby monkey surrounded by warm yellow flowers, bananas and oranges, emotional tribute |
 
-- **字幕檔**：已內建 `public/assets/videos/ending_tribute_zh_hant.vtt`（WebVTT 繁體中文）。若尚未放入 `.mp4` 或手機低電量模式阻擋播放，遊戲會顯示「▶ 播放紀念短片」手動按鈕或自動切換為紀念圖文結局卡。
+- **字幕檔與開關**：已內建 `public/assets/videos/ending_tribute_zh_hant.vtt`（WebVTT 繁體中文）。當您將 `ending_tribute.mp4` 放入 `public/assets/videos/` 後，請將 `src/assets/videos/manifest.json` 內的 `"endingVideo"` 設為 `true` 即可啟用有聲影片播放；若尚未放入或手機低電量模式阻擋播放，遊戲會顯示手動播放鈕或紀念插畫結局卡。
 
 ## 2. 音效與配樂 (`public/assets/audio/`)
 

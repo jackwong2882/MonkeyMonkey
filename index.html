@@ -42,6 +42,7 @@
           <div class="courage-card">
             <div class="courage-header">
               <span class="courage-tag">#がんばれパンチ</span>
+              <span id="hearts-badge" class="hearts-badge">❤️❤️❤️</span>
               <span id="courage-pct" class="courage-pct">0%</span>
             </div>
             <div class="courage-bar-track">
@@ -105,7 +106,7 @@
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="#ff595e" stroke="#3a2318" stroke-width="2" aria-hidden="true">
                   <path d="M12 21s-7-4.4-9-9.2C1.4 8 4.2 4.5 7.8 4.5c2 0 3.5 1 4.2 2.2.7-1.2 2.2-2.2 4.2-2.2 3.6 0 6.4 3.5 4.8 7.3-2 4.8-9 9.2-9 9.2z"/>
                 </svg>
-                <span id="main-btn-bottom" class="btn-sub-strong">長按：攬實集氣</span>
+                <span id="main-btn-bottom" class="btn-sub-strong">長按：護盾攬實回血</span>
               </div>
             </button>
 
@@ -159,6 +160,16 @@
             </div>
           </div>
           <button id="btn-next-level" class="sticker-btn start-btn">前往下一關 ▶</button>
+        </div>
+      </div>
+
+      <!-- Stage Fail / Retry Modal -->
+      <div id="fail-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+        <div class="modal-card clear-card">
+          <div class="title-badge">HANG IN THERE, PUNCH!</div>
+          <h2 id="fail-title" class="clear-title">😵 暈頭轉向了…</h2>
+          <p class="fail-desc">記得閃避石頭與水坑，或長按「攬實」用紅毛猩猩擋住傷害並回復愛心！</p>
+          <button id="btn-retry-level" class="sticker-btn start-btn">↻ 重新挑戰本關</button>
         </div>
       </div>
 
@@ -231,10 +242,9 @@
           id="cutscene-video"
           class="cutscene-video"
           playsinline
-          preload="auto"
+          preload="none"
           poster=""
         >
-          <source src="./assets/videos/ending_tribute.mp4" type="video/mp4" />
           <track
             kind="subtitles"
             src="./assets/videos/ending_tribute_zh_hant.vtt"
@@ -253,6 +263,7 @@
         </div>
         <div id="memorial-fallback" class="memorial-fallback hidden">
           <div class="memorial-card">
+            <img id="memorial-img" class="memorial-img" src="" alt="謝謝你，パンチくん" />
             <div class="memorial-flowers">🌼 🍊 🍌 🌸</div>
             <h2>謝謝你，パンチくん</h2>
             <p>

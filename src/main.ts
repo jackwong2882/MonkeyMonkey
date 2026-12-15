@@ -3,7 +3,8 @@ import { AudioManager } from './game/AudioManager';
 import { InputManager } from './game/InputManager';
 import { LevelClearStats, PunchGame } from './game/Game';
 import { LEVELS, ENDING_COMIC, ComicPanel } from './game/Levels';
-import { renderComicSvg } from './game/ComicArt';
+import { renderComicPanelHtml, ENDING_TRIBUTE_IMG } from './game/ComicArt';
+import videoManifest from './assets/videos/manifest.json';
 
 async function bootstrap(): Promise<void> {
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
@@ -30,12 +31,18 @@ async function bootstrap(): Promise<void> {
   const clearCombo = document.getElementById('clear-combo')!;
   const btnNextLevel = document.getElementById('btn-next-level')!;
 
+  const failModal = document.getElementById('fail-modal')!;
+  const failTitle = document.getElementById('fail-title')!;
+  const btnRetryLevel = document.getElementById('btn-retry-level')!;
+
   const btnWinterDemo = document.getElementById('btn-winter-demo')!;
   const cutsceneOverlay = document.getElementById('cutscene-overlay')!;
   const cutsceneVideo = document.getElementById('cutscene-video') as HTMLVideoElement;
   const videoPlayPrompt = document.getElementById('video-play-prompt')!;
   const btnManualPlayVideo = document.getElementById('btn-manual-play-video')!;
   const memorialFallback = document.getElementById('memorial-fallback')!;
+  const memorialImg = document.getElementById('memorial-img') as HTMLImageElement;
+  memorialImg.src = ENDING_TRIBUTE_IMG;
   const btnSkipCutscene = document.getElementById('btn-skip-cutscene')!;
   const btnRewatchComic = document.getElementById('btn-rewatch-comic')!;
   const btnReplay = document.getElementById('btn-replay')!;
@@ -65,7 +72,7 @@ async function bootstrap(): Promise<void> {
         comicChapterTag.textContent = chapterTitle;
         comicPanelBox.className = `manga-panel mood-${p.mood}`;
         comicSfx.textContent = p.sfxText ?? '';
-        comicArt.innerHTML = renderComicSvg(p.sceneId);
+        comicArt.innerHTML = renderComicPanelHtml(p.sceneId);
         comicSpeaker.textContent = p.speaker;
         comicCaption.textContent = p.caption;
         comicPageNum.textContent = `${idx + 1} / ${panels.length}`;
@@ -127,6 +134,24 @@ async function bootstrap(): Promise<void> {
     });
   };
 
+  const showStageFailModal = (levelIdx: number): Promise<void> => {
+    return new Promise((resolve) => {
+      input.active = false;
+      input.clearState();
+      failTitle.textContent = `😵 在「${LEVELS[levelIdx].shortName}」暈倒了…`;
+      failModal.classList.remove('hidden');
+
+      const onRetry = () => {
+        btnRetryLevel.removeEventListener('click', onRetry);
+        failModal.classList.add('hidden');
+        input.clearState();
+        input.active = true;
+        resolve();
+      };
+      btnRetryLevel.addEventListener('click', onRetry);
+    });
+  };
+
   const showEndingCutscene = async () => {
     input.active = false;
     input.clearState();
@@ -136,20 +161,17 @@ async function bootstrap(): Promise<void> {
     cutsceneOverlay.classList.remove('hidden');
     videoPlayPrompt.classList.add('hidden');
     memorialFallback.classList.add('hidden');
-    cutsceneVideo.currentTime = 0;
 
-    // Check if the ending video file actually exists & loads cleanly
+    if (!videoManifest.endingVideo) {
+      memorialFallback.classList.remove('hidden');
+      return;
+    }
+
     try {
-      const resp = await fetch('./assets/videos/ending_tribute.mp4', { method: 'HEAD' });
-      const contentType = resp.headers.get('content-type') || '';
-      if (!resp.ok || !contentType.includes('video')) {
-        memorialFallback.classList.remove('hidden');
-        return;
-      }
+      cutsceneVideo.src = './assets/videos/ending_tribute.mp4';
+      cutsceneVideo.currentTime = 0;
       await cutsceneVideo.play();
     } catch {
-      // If video exists but autoplay blocked (e.g. iOS Low Power Mode), show manual Play prompt;
-      // otherwise show warm memorial fallback card.
       if (cutsceneVideo.readyState >= 1) {
         videoPlayPrompt.classList.remove('hidden');
       } else {
@@ -192,6 +214,11 @@ async function bootstrap(): Promise<void> {
           await showEndingCutscene();
         }
       },
+      onLevelFail: async (levelIdx) => {
+        await showStageFailModal(levelIdx);
+        game.loadLevel(levelIdx);
+        game.setPaused(false);
+      },
       onWinterComplete: showEndingCutscene,
     }
   );
@@ -200,7 +227,6 @@ async function bootstrap(): Promise<void> {
   rendererHint.textContent = `渲染核心：${backend} 已就緒`;
   backendValue.textContent = backend;
 
-  // Start Game -> unlock audio/video on user tap -> Level 1 comic -> start!
   btnStart.addEventListener('click', async () => {
     audio.unlock();
     startOverlay.classList.add('hidden');
@@ -209,7 +235,6 @@ async function bootstrap(): Promise<void> {
     game.start(0);
   });
 
-  // Settings Modal
   btnSettings.addEventListener('click', () => {
     input.active = false;
     input.clearState();
@@ -223,7 +248,6 @@ async function bootstrap(): Promise<void> {
     game.setPaused(false);
   });
 
-  // Stage Select Pills inside Settings
   document.querySelectorAll<HTMLButtonElement>('.stage-pill').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const idx = Number(btn.dataset.level ?? 0);
@@ -251,7 +275,6 @@ async function bootstrap(): Promise<void> {
     btnSfx.textContent = audio.sfxEnabled ? '開啟' : '關閉';
   });
 
-  // Quick jump to Level 5 (War for the Planet of the Apes Winter Finale)
   btnWinterDemo.addEventListener('click', async () => {
     game.setPaused(true);
     await playComicSequence(LEVELS[4].title, LEVELS[4].introComic);

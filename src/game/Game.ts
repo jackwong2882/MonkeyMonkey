@@ -9,11 +9,18 @@ import {
   createBullyMesh,
   createContactShadow,
   createOrangeMesh,
-  createPlushieMesh,
+  createPlushieRig,
   createPunchRig,
+  PlushieRig,
   PunchRig,
 } from './Models';
-import { buildStageBiome, RockObstacle, StagePlatform } from './StageBuilder';
+import {
+  buildStageBiome,
+  HazardPit,
+  RockObstacle,
+  SpringTire,
+  StagePlatform,
+} from './StageBuilder';
 
 interface RendererLike {
   domElement: HTMLCanvasElement;
@@ -25,6 +32,7 @@ interface RendererLike {
 interface BullyMonkey {
   mesh: THREE.Group;
   telegraphHalo: THREE.Mesh;
+  bossPips: THREE.Mesh[];
   pos: THREE.Vector3;
   vel: THREE.Vector3;
   stunTimer: number;
@@ -33,9 +41,16 @@ interface BullyMonkey {
   isBoss: boolean;
   isLeaper: boolean;
   leapCooldown: number;
-  telegraphTimer: number;
   partedOffset: number;
   phaseOffset: number;
+}
+
+interface ShockwaveRing {
+  mesh: THREE.Mesh;
+  active: boolean;
+  x: number;
+  radius: number;
+  hitChecked: boolean;
 }
 
 interface CollectibleFruit {
@@ -69,16 +84,15 @@ export interface LevelClearStats {
 
 export interface LevelEventCallbacks {
   onLevelClear: (stats: LevelClearStats) => void;
+  onLevelFail: (levelIndex: number) => void;
   onWinterComplete: () => void;
 }
 
 /**
  * 2.5D Side-Scrolling 3D Game Engine for 《衝呀！パンチくん》.
- * Implements SKILL.md gates:
- * - Zero rock-trap / zero camera rubber-band (jumpable rocks + smooth forward vault grace)
- * - Double jump + jump buffer + coyote time
- * - 5 distinct stage biomes via StageBuilder + procedural CanvasTextures + contact shadows
- * - Trauma² ShakeRig, TweenManager, scaled-delta Hitstop, and zero-GC PopupPool
+ * - Real stakes: 3 Hearts, hazard pits, bouncy spring tires, telegraphed leapers, and Stage 4 Boss battle.
+ * - Articulated multi-part Verlet PlushieRig (arm bridge + body + independent bobbing head).
+ * - Zero rock-trap / zero camera rubber-banding + pooled particles & popups.
  */
 export class PunchGame {
   private canvas: HTMLCanvasElement;
@@ -91,7 +105,6 @@ export class PunchGame {
   private audio: AudioManager;
   private callbacks: LevelEventCallbacks;
 
-  // Feel & Juice Systems
   private tweens = new TweenManager();
   private shakeRig = new ShakeRig();
   private popups: PopupPool;
@@ -108,17 +121,27 @@ export class PunchGame {
   private coyoteTimer = 0;
   private jumpBufferTimer = 0;
 
-  private plushieGroup!: THREE.Group;
+  // Articulated Verlet Plushie
+  private plushieRig!: PlushieRig;
   private plushieShadow!: THREE.Mesh;
   private plushieChain: PlushieChain;
-  private leashLine!: THREE.Line;
   private whipArcMesh!: THREE.Mesh;
+
+  // Boss Shockwave
+  private shockwave!: ShockwaveRing;
 
   // World & Level Objects
   private worldGroup = new THREE.Group();
   private platforms: StagePlatform[] = [];
+  private pits: HazardPit[] = [];
+  private springs: SpringTire[] = [];
   private rocks: RockObstacle[] = [];
-  private animatedProps: { mesh: THREE.Object3D; kind: 'tire' | 'lantern' | 'cloud' | 'water'; phase: number; baseY: number }[] = [];
+  private animatedProps: {
+    mesh: THREE.Object3D;
+    kind: 'tire' | 'lantern' | 'cloud' | 'water';
+    phase: number;
+    baseY: number;
+  }[] = [];
   private bullies: BullyMonkey[] = [];
   private fruits: CollectibleFruit[] = [];
   private leafPool: ParticleItem[] = [];
@@ -127,11 +150,10 @@ export class PunchGame {
   private dustPool: ParticleItem[] = [];
   private heartPool: ParticleItem[] = [];
 
-  // Lighting
   private hemiLight!: THREE.HemisphereLight;
   private dirLight!: THREE.DirectionalLight;
 
-  // Level & Gameplay State
+  // Gameplay State
   private currentLevelIdx = 0;
   private levelCfg: LevelConfig = LEVELS[0];
   private running = false;
@@ -139,7 +161,10 @@ export class PunchGame {
   private paused = false;
   private qualityHigh = true;
 
-  private courage = 0; // 0..100
+  private hearts = 3;
+  private readonly maxHearts = 3;
+  private hugHealAccum = 0;
+  private courage = 0;
   private knockCount = 0;
   private stageKnocks = 0;
   private stageFruits = 0;
@@ -150,8 +175,8 @@ export class PunchGame {
   private typhoonAngle = 0;
   private whipCooldown = 0;
   private hugTickTimer = 0;
-  private hitGraceTimer = 0;
-  private levelCleared = false;
+  private invulnTimer = 0;
+  private levelEnded = false;
   private camFollowX = 0;
 
   // Telemetry
@@ -161,6 +186,7 @@ export class PunchGame {
   private onTelemetry: TelemetryCallback;
 
   // HUD Refs
+  private heartsBadge = document.getElementById('hearts-badge')!;
   private courageFill = document.getElementById('courage-bar-fill')!;
   private couragePct = document.getElementById('courage-pct')!;
   private scoreBadge = document.getElementById('score-badge')!;
@@ -179,6 +205,8 @@ export class PunchGame {
   private letterboxBottom = document.getElementById('letterbox-bottom')!;
 
   private tmpProj = new THREE.Vector3();
+  private tmpUp = new THREE.Vector3(0, 1, 0);
+  private tmpDir = new THREE.Vector3();
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -214,14 +242,9 @@ export class PunchGame {
     this.punchShadow = createContactShadow(0.75);
     this.scene.add(this.punchRig.root, this.punchShadow);
 
-    this.plushieGroup = createPlushieMesh();
-    this.plushieShadow = createContactShadow(0.9);
-    this.scene.add(this.plushieGroup, this.plushieShadow);
-
-    const lineGeo = new THREE.BufferGeometry().setFromPoints(this.plushieChain.nodes.map((n) => n.pos));
-    const lineMat = new THREE.LineBasicMaterial({ color: 0x3a2318 });
-    this.leashLine = new THREE.Line(lineGeo, lineMat);
-    this.scene.add(this.leashLine);
+    this.plushieRig = createPlushieRig(this.scene);
+    this.plushieShadow = createContactShadow(0.92);
+    this.scene.add(this.plushieShadow);
 
     const arcGeo = new THREE.TorusGeometry(2.15, 0.16, 6, 18, Math.PI * 0.78);
     const arcMat = new THREE.MeshBasicMaterial({
@@ -233,6 +256,19 @@ export class PunchGame {
     this.whipArcMesh = new THREE.Mesh(arcGeo, arcMat);
     this.whipArcMesh.visible = false;
     this.scene.add(this.whipArcMesh);
+
+    const waveGeo = new THREE.RingGeometry(0.6, 1.0, 20);
+    const waveMat = new THREE.MeshBasicMaterial({
+      color: 0xff3355,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+    });
+    const waveMesh = new THREE.Mesh(waveGeo, waveMat);
+    waveMesh.rotation.x = -Math.PI / 2;
+    waveMesh.visible = false;
+    this.scene.add(waveMesh);
+    this.shockwave = { mesh: waveMesh, active: false, x: 0, radius: 0.5, hitChecked: false };
 
     this.buildParticlePools();
     this.loadLevel(0);
@@ -298,7 +334,7 @@ export class PunchGame {
   }
 
   private buildLights(): void {
-    this.hemiLight = new THREE.HemisphereLight(0xfff5e4, 0x8d6e63, 1.1);
+    this.hemiLight = new THREE.HemisphereLight(0xfff5e4, 0x8d6e63, 1.15);
     this.scene.add(this.hemiLight);
 
     this.dirLight = new THREE.DirectionalLight(0xfff1d6, 1.45);
@@ -383,11 +419,15 @@ export class PunchGame {
     this.tweens.clear();
     this.shakeRig.reset();
 
+    this.shockwave.active = false;
+    this.shockwave.mesh.visible = false;
     this.bullies = [];
     this.fruits = [];
-    this.levelCleared = false;
+    this.levelEnded = false;
+    this.hearts = this.maxHearts;
+    this.hugHealAccum = 0;
     this.typhoonTimer = 0;
-    this.hitGraceTimer = 0;
+    this.invulnTimer = 0;
     this.timeScale = 1;
     this.hitstopRemaining = 0;
     this.stageKnocks = 0;
@@ -403,6 +443,7 @@ export class PunchGame {
     this.jumpsRemaining = 2;
     this.coyoteTimer = 0;
     this.jumpBufferTimer = 0;
+    this.punchRig.root.visible = true;
     this.plushieChain.reset(this.punchPos);
 
     const isWinter = !!this.levelCfg.isWinter;
@@ -419,6 +460,7 @@ export class PunchGame {
       this.letterboxTop.classList.remove('hidden');
       this.letterboxBottom.classList.remove('hidden');
       this.jumpBtn.classList.add('hidden');
+      this.heartsBadge.classList.add('hidden');
       this.winterBanner.classList.remove('hidden');
       this.mainBtnTop.textContent = '按住：攬實公仔';
       this.mainBtnBottom.textContent = '陪パンチくん走完最後幾步';
@@ -426,30 +468,33 @@ export class PunchGame {
     } else {
       this.hemiLight.color.setHex(0xfff5e4);
       this.hemiLight.groundColor.setHex(0x8d6e63);
-      this.hemiLight.intensity = 1.1;
+      this.hemiLight.intensity = 1.15;
       this.dirLight.color.setHex(0xfff1d6);
       this.dirLight.intensity = 1.45;
       this.letterboxTop.classList.add('hidden');
       this.letterboxBottom.classList.add('hidden');
       this.jumpBtn.classList.remove('hidden');
+      this.heartsBadge.classList.remove('hidden');
       this.winterBanner.classList.add('hidden');
       this.mainBtnTop.textContent = '短按：前甩公仔';
-      this.mainBtnBottom.textContent = '長按：攬實集氣';
+      this.mainBtnBottom.textContent = '長按：護盾攬實回血';
       if (!this.idleDiorama) this.audio.setMode('normal');
     }
 
-    // Build distinct 3D Biome (platforms, rocks, sky gradient, props)
     const built = buildStageBiome(this.worldGroup, this.levelCfg);
     this.platforms = built.platforms;
+    this.pits = built.pits;
+    this.springs = built.springs;
     this.rocks = built.rocks;
     this.animatedProps = built.animatedProps;
 
-    // Collectibles (Bananas & Oranges along elevated platforms and jump arcs!)
+    // Collectibles (Skip pits! Elevated on platforms & spring arcs)
     for (let i = 0; i < this.levelCfg.collectibleCount; i++) {
-      const fx = 8 + (i * (this.levelCfg.length - 14)) / Math.max(1, this.levelCfg.collectibleCount);
+      let fx = 8 + (i * (this.levelCfg.length - 16)) / Math.max(1, this.levelCfg.collectibleCount);
+      const inPit = this.pits.some((p) => fx >= p.xMin - 0.5 && fx <= p.xMax + 0.5);
       const onPlat = this.platforms.find((p) => fx >= p.xMin && fx <= p.xMax);
       const nearRock = this.rocks.some((r) => Math.abs(r.x - fx) < 2.1);
-      const fy = onPlat ? onPlat.topY + 1.0 : nearRock || i % 3 === 1 ? 2.55 : 0.9;
+      const fy = inPit ? 2.65 : onPlat ? onPlat.topY + 1.0 : nearRock || i % 3 === 1 ? 2.6 : 0.9;
       const isOrange = i % 3 === 2;
       const mesh = isOrange ? createOrangeMesh() : createBananaMesh();
       const pos = new THREE.Vector3(fx, fy, 0);
@@ -458,12 +503,18 @@ export class PunchGame {
       this.fruits.push({ mesh, pos, collected: false, isOrange, phase: i * 0.7 });
     }
 
-    // Bully Monkeys (Patrollers + Leapers + Level 4 Boss + Level 5 Respectful Troop)
+    // Bully Monkeys (Skip pits! Boss placed in Stage 4 final shrine courtyard)
     for (let i = 0; i < this.levelCfg.bullyCount; i++) {
-      const bx = 13 + (i * (this.levelCfg.length - 18)) / Math.max(1, this.levelCfg.bullyCount);
+      let bx = 13 + (i * (this.levelCfg.length - 20)) / Math.max(1, this.levelCfg.bullyCount);
       const isBoss = !!this.levelCfg.hasBoss && i === this.levelCfg.bullyCount - 1;
+      if (isBoss) {
+        bx = this.levelCfg.length - 6;
+      } else if (this.pits.some((p) => bx >= p.xMin - 1.4 && bx <= p.xMax + 1.4)) {
+        bx += 3.8;
+      }
+
       const isLeaper = !isWinter && !isBoss && this.levelCfg.id >= 2 && i % 3 === 1;
-      const { group, telegraphHalo } = createBullyMesh(isBoss, isWinter, isLeaper);
+      const { group, telegraphHalo, bossPips } = createBullyMesh(isBoss, isWinter, isLeaper);
       const zPos = isWinter ? (i % 2 === 0 ? -1.5 : 1.5) : 0;
       const pos = new THREE.Vector3(bx, 0, zPos);
       group.position.copy(pos);
@@ -473,6 +524,7 @@ export class PunchGame {
       this.bullies.push({
         mesh: group,
         telegraphHalo,
+        bossPips,
         pos,
         vel: new THREE.Vector3(),
         stunTimer: 0,
@@ -481,7 +533,6 @@ export class PunchGame {
         isBoss,
         isLeaper,
         leapCooldown: 1.5 + (i % 3) * 0.4,
-        telegraphTimer: 0,
         partedOffset: 0,
         phaseOffset: i * 1.1,
       });
@@ -497,6 +548,49 @@ export class PunchGame {
     const x = (this.tmpProj.x * 0.5 + 0.5) * window.innerWidth;
     const y = (-this.tmpProj.y * 0.5 + 0.5) * window.innerHeight;
     this.popups.spawn(text, x, y, color);
+  }
+
+  private updatePlushieRigVisuals(anchor: THREE.Vector3, isHugging: boolean): void {
+    const bodyNode = this.plushieChain.nodes[3].pos;
+    const headNode = this.plushieChain.nodes[4].pos;
+
+    // 1. Stretched Arm Bridge connecting Punch-kun's paw (anchor) -> plushie body (node 3)
+    const armMid = this.tmpProj.copy(anchor).add(bodyNode).multiplyScalar(0.5);
+    this.plushieRig.armBridge.position.copy(armMid);
+    this.tmpDir.subVectors(bodyNode, anchor);
+    const armLen = Math.max(0.25, this.tmpDir.length());
+    this.tmpDir.normalize();
+    this.plushieRig.armBridge.quaternion.setFromUnitVectors(this.tmpUp, this.tmpDir);
+    this.plushieRig.armBridge.scale.set(1, armLen * 0.65, 1);
+
+    // 2. Plushie Torso + Floppy Legs at node 3
+    this.plushieRig.bodyGroup.position.copy(bodyNode);
+    const dragTiltZ = Math.atan2(anchor.y - bodyNode.y, anchor.x - bodyNode.x) * 0.42;
+    this.plushieRig.bodyGroup.rotation.set(0, -1.15, isHugging ? -0.15 : 0.28 + dragTiltZ);
+
+    // 3. Plushie Head at node 4 (independent inertia flop!)
+    this.plushieRig.headGroup.position.copy(headNode).add(new THREE.Vector3(0, 0.42, 0));
+    this.plushieRig.headGroup.rotation.set(0, -1.15, dragTiltZ * 1.15);
+
+    this.plushieShadow.position.set(bodyNode.x, 0.02, bodyNode.z);
+    this.plushieShadow.scale.setScalar(Math.max(0.45, 1 - bodyNode.y * 0.14));
+  }
+
+  private damagePlayer(msg: string): void {
+    if (this.invulnTimer > 0 || this.typhoonTimer > 0 || this.levelEnded) return;
+    this.hearts = Math.max(0, this.hearts - 1);
+    this.invulnTimer = 1.25;
+    this.comboCount = 0;
+    this.shakeRig.addTrauma(0.55);
+    this.tweens.squash(this.punchRig.bodyGroup, 0.7, 0.22);
+    this.audio.playHurt();
+    this.spawnComicPopup(msg, this.punchPos, '#ff595e');
+
+    if (this.hearts <= 0) {
+      this.levelEnded = true;
+      this.setPaused(true);
+      this.callbacks.onLevelFail(this.currentLevelIdx);
+    }
   }
 
   public start(levelIdx = 0): void {
@@ -544,10 +638,8 @@ export class PunchGame {
       this.punchRig.armR.rotation.z = -Math.sin(t * 2) * 0.3;
       const anchor = new THREE.Vector3(0.15, 0.55, 0);
       this.plushieChain.update(0.016, anchor, [], false, false, 0);
-      this.plushieGroup.position.copy(this.plushieChain.getHeadPosition());
-      this.plushieGroup.rotation.set(0, -1.15, 0.25);
+      this.updatePlushieRigVisuals(anchor, false);
       this.punchShadow.position.set(0, 0.02, 0);
-      this.plushieShadow.position.set(this.plushieGroup.position.x, 0.02, 0);
       this.camera.position.set(1.5 + Math.sin(t * 0.4) * 0.5, 3.2, 9.5);
       this.camera.lookAt(0.5, 1.1, 0);
       this.renderer.render(this.scene, this.camera);
@@ -557,8 +649,6 @@ export class PunchGame {
     if (this.paused) return;
 
     const realDt = Math.min(rawDt, 0.05);
-
-    // Hitstop decays in REAL time; gameplay uses scaled delta so feel stays crisp!
     if (this.hitstopRemaining > 0) {
       this.hitstopRemaining -= realDt;
       if (this.hitstopRemaining <= 0) this.timeScale = 1;
@@ -570,6 +660,19 @@ export class PunchGame {
   }
 
   private getFloorHeightAt(x: number, currentY: number): number {
+    for (const pit of this.pits) {
+      if (x > pit.xMin + 0.25 && x < pit.xMax - 0.25) {
+        // Only platforms above the pit can catch Punch-kun; otherwise it's a drop!
+        let platFloor = -5.0;
+        for (const p of this.platforms) {
+          if (x >= p.xMin && x <= p.xMax && currentY >= p.topY - 0.38) {
+            if (p.topY > platFloor) platFloor = p.topY;
+          }
+        }
+        return platFloor;
+      }
+    }
+
     let floor = 0;
     for (const p of this.platforms) {
       if (x >= p.xMin && x <= p.xMax && currentY >= p.topY - 0.38) {
@@ -585,17 +688,23 @@ export class PunchGame {
   }
 
   private update(dt: number, realDt: number, elapsedSec: number): void {
-    if (this.levelCleared) return;
+    if (this.levelEnded) return;
     const inp = this.input.sample();
 
     if (this.whipCooldown > 0) this.whipCooldown -= dt;
-    if (this.hitGraceTimer > 0) this.hitGraceTimer -= dt;
+    if (this.invulnTimer > 0) {
+      this.invulnTimer -= dt;
+      this.punchRig.root.visible = Math.floor(this.invulnTimer * 18) % 2 === 0;
+    } else {
+      this.punchRig.root.visible = true;
+    }
+
     if (this.comboTimer > 0) {
       this.comboTimer -= dt;
       if (this.comboTimer <= 0) this.comboCount = 0;
     }
 
-    // Animate stage props (clouds, swaying tires, lanterns, water ripples, rolling rocks)
+    // Animate props & rocks
     for (const prop of this.animatedProps) {
       if (prop.kind === 'tire') {
         prop.mesh.rotation.z = Math.sin(elapsedSec * 2.2 + prop.phase) * 0.35;
@@ -608,7 +717,9 @@ export class PunchGame {
         prop.mesh.scale.set(s, 1, s);
       }
     }
-
+    for (const s of this.springs) {
+      if (s.cooldown > 0) s.cooldown -= dt;
+    }
     for (const r of this.rocks) {
       if (r.graceTimer > 0) r.graceTimer -= dt;
       if (r.movingAmp && r.movingAmp > 0) {
@@ -620,8 +731,10 @@ export class PunchGame {
 
     const isWinter = !!this.levelCfg.isWinter;
     const progress = Math.min(1, Math.max(0, this.punchPos.x / this.levelCfg.length));
+    const bossAlive = this.bullies.some((b) => b.isBoss && b.hp > 0);
+    const inBossLock = !isWinter && bossAlive && this.punchPos.x >= this.levelCfg.length - 12.5;
 
-    // 1. Movement & Jump Physics (Double Jump + Coyote + Buffer + Zero Rock Trap!)
+    // 1. Movement & Physics
     if (isWinter) {
       const slowSpeed = THREE.MathUtils.lerp(2.9, 1.15, progress);
       if (inp.isHugging) {
@@ -646,19 +759,20 @@ export class PunchGame {
         );
       }
     } else {
-      const speed =
-        this.typhoonTimer > 0
-          ? this.levelCfg.runSpeed * 1.38
-          : inp.isHugging
-          ? 1.8
-          : this.levelCfg.runSpeed;
+      const speed = inBossLock
+        ? 0
+        : this.typhoonTimer > 0
+        ? this.levelCfg.runSpeed * 1.38
+        : inp.isHugging
+        ? 1.75
+        : this.levelCfg.runSpeed;
       this.punchPos.x += speed * dt;
 
-      if (this.isGrounded && !inp.isHugging && Math.random() < 0.24) {
+      if (this.isGrounded && speed > 2 && Math.random() < 0.24) {
         this.spawnFromPool(this.dustPool, this.punchPos.clone().add(new THREE.Vector3(-0.3, 0.15, 0)), 1, 0.35, 1.5, 1.0, 0.4);
       }
 
-      // Coyote + Jump Buffer
+      // Coyote + Jump Buffer + Double Jump
       if (this.isGrounded) {
         this.coyoteTimer = 0.1;
       } else {
@@ -681,12 +795,12 @@ export class PunchGame {
         this.spawnFromPool(this.dustPool, this.punchPos.clone().add(new THREE.Vector3(0, 0.15, 0)), 4, 0.36, 3.0, 1.2, 1.2);
       }
 
-      // Gravity & Platform/Rock Landing
+      // Gravity & Platform/Rock/Pit Check
       const floorY = this.getFloorHeightAt(this.punchPos.x, this.punchPos.y);
       this.punchPos.y += this.punchVelY * dt;
       this.punchVelY -= 26.5 * dt;
 
-      if (this.punchPos.y <= floorY && this.punchVelY <= 0) {
+      if (this.punchPos.y <= floorY && this.punchVelY <= 0 && floorY >= 0) {
         if (!this.isGrounded && this.punchVelY < -4) {
           this.tweens.squash(this.punchRig.bodyGroup, 0.78, 0.16);
           this.spawnFromPool(this.dustPool, this.punchPos.clone().add(new THREE.Vector3(0, floorY + 0.12, 0)), 3, 0.3, 2.4, 0.8, 1.0);
@@ -699,30 +813,56 @@ export class PunchGame {
         this.isGrounded = false;
       }
 
-      // Smooth Rock Side Vault (NEVER gets stuck or rubber-bands backward!)
+      // Pit Fall Rescue (-1 Heart & launch forward!)
+      if (this.punchPos.y < -1.4) {
+        this.punchPos.y = 0.6;
+        this.punchPos.x += 2.6;
+        this.punchVelY = 12.2;
+        this.jumpsRemaining = 1;
+        this.damagePlayer('掉進水坑! -1❤️');
+      }
+
+      // Bouncy Spring Tires!
+      for (const s of this.springs) {
+        if (s.cooldown > 0) continue;
+        if (Math.abs(this.punchPos.x - s.x) < 0.95 && this.punchPos.y < 0.9) {
+          s.cooldown = 0.4;
+          this.punchVelY = 15.6;
+          this.isGrounded = false;
+          this.jumpsRemaining = 1;
+          this.audio.playSpring();
+          this.tweens.squash(s.mesh, 0.55, 0.25);
+          this.tweens.squash(this.punchRig.bodyGroup, 1.35, 0.22);
+          this.spawnComicPopup('ボヨン!!', this.punchPos, '#4cc9a0');
+        }
+      }
+
+      // Rock Side Impact: costs 1 Heart (unless whipping/typhooning/hugging!) & vaults cleanly!
       for (const r of this.rocks) {
         if (r.graceTimer > 0) continue;
         const dx = Math.abs(this.punchPos.x - r.x);
         if (dx < r.radius * 0.72 && this.punchPos.y < r.topY - 0.35 && this.typhoonTimer <= 0) {
           r.graceTimer = 1.15;
-          this.punchVelY = 7.6;
+          this.punchVelY = 7.8;
           this.isGrounded = false;
-          this.shakeRig.addTrauma(0.22);
-          this.tweens.squash(this.punchRig.bodyGroup, 0.75, 0.18);
-          this.audio.playSnag();
-          this.spawnComicPopup('哎呀!', this.punchPos, '#93c5fd');
+          if (!inp.isHugging) {
+            this.damagePlayer('撞到石頭! -1❤️');
+          } else {
+            this.audio.playSnag();
+            this.spawnComicPopup('擋住了!', this.punchPos, '#93c5fd');
+          }
         }
       }
 
-      // Forward Whip Plushie (tap)
+      // Forward Whip Plushie
       if (inp.whipTriggered && this.whipCooldown <= 0) {
-        this.whipCooldown = 0.38;
+        this.whipCooldown = 0.36;
         this.plushieChain.triggerForwardWhip();
         this.audio.playWhip();
-        this.tweens.squash(this.plushieGroup, 1.25, 0.18);
+        this.tweens.squash(this.plushieRig.bodyGroup, 1.28, 0.18);
       }
 
-      // Hug Plushie (hold) -> charge #がんばれパンチ
+      // Hug Plushie (Defensive Shield + Courage Charge + Slow Heal!)
       if (inp.isHugging && this.typhoonTimer <= 0) {
         this.courage = Math.min(100, this.courage + dt * 42);
         this.hugTickTimer += dt;
@@ -731,6 +871,17 @@ export class PunchGame {
           this.audio.playHugPulse();
           this.spawnFromPool(this.heartPool, this.punchPos.clone().add(new THREE.Vector3(0.2, 1.4, 0)), 1, 0.75, 1.4, 2.2, 0.5);
         }
+        if (this.hearts < this.maxHearts) {
+          this.hugHealAccum += dt;
+          if (this.hugHealAccum >= 2.2) {
+            this.hugHealAccum = 0;
+            this.hearts++;
+            this.audio.playHeal();
+            this.spawnComicPopup('回復 +1❤️', this.punchPos, '#4cc9a0');
+          }
+        }
+      } else {
+        this.hugHealAccum = 0;
       }
 
       // Trigger Orangutan Typhoon!
@@ -760,9 +911,9 @@ export class PunchGame {
       }
     }
 
-    // 2. Expressive Punch-kun Animation + Contact Shadow
+    // 2. Expressive Punch-kun Animation
     const runFreq = isWinter ? 6 : 15;
-    const isMoving = !isWinter || inp.isHugging;
+    const isMoving = (!isWinter && !inBossLock) || (isWinter && inp.isHugging);
     const swing = isMoving ? Math.sin(elapsedSec * runFreq) : 0;
     const bounceY = this.isGrounded && isMoving ? Math.abs(swing) * (isWinter ? 0.05 : 0.14) : 0;
 
@@ -775,11 +926,12 @@ export class PunchGame {
     this.punchRig.tail.rotation.z = -0.75 + Math.sin(elapsedSec * 8) * 0.22;
     this.punchRig.scarfTail.rotation.z = Math.PI * 0.65 + Math.sin(elapsedSec * 14) * 0.18;
 
-    const shadowScale = Math.max(0.45, 1 - this.punchPos.y * 0.14);
-    this.punchShadow.position.set(this.punchPos.x, 0.02, 0);
+    const shadowFloor = Math.max(0, this.getFloorHeightAt(this.punchPos.x, this.punchPos.y));
+    const shadowScale = Math.max(0.45, 1 - (this.punchPos.y - shadowFloor) * 0.14);
+    this.punchShadow.position.set(this.punchPos.x, shadowFloor + 0.02, 0);
     this.punchShadow.scale.setScalar(shadowScale);
 
-    // 3. Update Verlet Plushie Chain + Whip Arc
+    // 3. Articulated Verlet Plushie Rig
     const anchor = this.punchPos.clone().add(new THREE.Vector3(0.18, 0.62, 0));
     const snagged = this.plushieChain.update(
       dt,
@@ -793,15 +945,7 @@ export class PunchGame {
       this.audio.playSnag();
       this.spawnComicPopup('卡住啦!', this.plushieChain.getHeadPosition(), '#ffd166');
     }
-
-    const plushHead = this.plushieChain.getHeadPosition();
-    const plushMid = this.plushieChain.getMidPosition();
-    this.plushieGroup.position.copy(plushHead);
-    const tiltZ = Math.atan2(plushMid.y - plushHead.y, plushMid.x - plushHead.x) * 0.35;
-    this.plushieGroup.rotation.set(0, -1.15, inp.isHugging ? -0.15 : 0.25 + tiltZ);
-    this.plushieShadow.position.set(plushHead.x, 0.02, plushHead.z);
-    this.plushieShadow.scale.setScalar(Math.max(0.45, 1 - plushHead.y * 0.14));
-    this.leashLine.geometry.setFromPoints(this.plushieChain.nodes.map((n) => n.pos));
+    this.updatePlushieRigVisuals(anchor, inp.isHugging);
 
     if (this.plushieChain.isWhipping()) {
       this.whipArcMesh.visible = true;
@@ -811,7 +955,7 @@ export class PunchGame {
       this.whipArcMesh.visible = false;
     }
 
-    // 4. Collectibles (Bananas & Oranges)
+    // 4. Collectibles
     for (const f of this.fruits) {
       if (f.collected) continue;
       f.mesh.rotation.y = elapsedSec * 2.5 + f.phase;
@@ -830,7 +974,28 @@ export class PunchGame {
       }
     }
 
-    // 5. Update Bully Monkeys (Patrollers, Telegraphed Leapers, Boss, Winter Troop)
+    // 5. Boss Shockwave Ring Update
+    if (this.shockwave.active) {
+      this.shockwave.radius += dt * 7.5;
+      this.shockwave.mesh.scale.setScalar(this.shockwave.radius);
+      const playerDist = Math.abs(this.punchPos.x - this.shockwave.x);
+      if (
+        !this.shockwave.hitChecked &&
+        Math.abs(playerDist - this.shockwave.radius) < 0.65 &&
+        this.punchPos.y < 0.75 &&
+        !inp.isHugging
+      ) {
+        this.shockwave.hitChecked = true;
+        this.damagePlayer('衝擊波! -1❤️');
+      }
+      if (this.shockwave.radius > 11) {
+        this.shockwave.active = false;
+        this.shockwave.mesh.visible = false;
+      }
+    }
+
+    // 6. Bully Monkeys + Boss Fight
+    const plushHead = this.plushieChain.getHeadPosition();
     const isAttacking = this.plushieChain.isWhipping() || this.typhoonTimer > 0;
     for (const b of this.bullies) {
       if (isWinter) {
@@ -858,17 +1023,42 @@ export class PunchGame {
         b.mesh.rotation.z = 0;
         const distToPlayer = b.pos.x - this.punchPos.x;
 
-        if (distToPlayer < 13 && distToPlayer > -3) {
-          // Leaper or Boss telegraphed hop!
-          if ((b.isLeaper || b.isBoss) && distToPlayer > 1.5 && distToPlayer < 8.5) {
+        if (b.isBoss && b.hp > 0 && inBossLock) {
+          // Stage 4 Boss Arena AI: hold ground, telegraph leap slam, launch shockwave!
+          b.leapCooldown -= dt;
+          if (b.leapCooldown <= 0.55 && b.leapCooldown > 0) {
+            b.telegraphHalo.visible = true;
+            b.telegraphHalo.scale.setScalar(1 + Math.sin(elapsedSec * 24) * 0.16);
+          } else if (b.leapCooldown <= 0) {
+            b.telegraphHalo.visible = false;
+            b.leapCooldown = 2.6;
+            b.vel.set(0, 8.8, 0);
+          }
+          if (b.pos.y > 0 || b.vel.y > 0) {
+            b.pos.y += b.vel.y * dt;
+            b.vel.y -= 22 * dt;
+            if (b.pos.y <= 0) {
+              b.pos.y = 0;
+              b.vel.set(0, 0, 0);
+              this.shockwave.active = true;
+              this.shockwave.x = b.pos.x;
+              this.shockwave.radius = 0.8;
+              this.shockwave.hitChecked = false;
+              this.shockwave.mesh.position.set(b.pos.x, 0.08, 0);
+              this.shockwave.mesh.visible = true;
+              this.shakeRig.addTrauma(0.35);
+              this.audio.playSnag();
+            }
+          }
+        } else if (distToPlayer < 13 && distToPlayer > -3) {
+          if (b.isLeaper && distToPlayer > 1.5 && distToPlayer < 8.5) {
             b.leapCooldown -= dt;
             if (b.leapCooldown <= 0.45 && b.leapCooldown > 0) {
               b.telegraphHalo.visible = true;
-              const pulse = 1 + Math.sin(elapsedSec * 25) * 0.15;
-              b.telegraphHalo.scale.setScalar(pulse);
+              b.telegraphHalo.scale.setScalar(1 + Math.sin(elapsedSec * 25) * 0.15);
             } else if (b.leapCooldown <= 0) {
               b.telegraphHalo.visible = false;
-              b.leapCooldown = b.isBoss ? 2.1 : 2.6;
+              b.leapCooldown = 2.6;
               b.vel.set(-4.2, 6.8, 0);
             }
           }
@@ -881,22 +1071,16 @@ export class PunchGame {
               b.vel.set(0, 0, 0);
             }
           } else {
-            b.pos.x -= (b.isBoss ? 1.45 : 2.2) * dt;
+            b.pos.x -= (b.isBoss ? 0 : 2.1) * dt;
           }
         }
 
-        // Player contact check (non-blocking pushback grace, never traps!)
+        // Player contact check (Hug blocks & charges; unguarded hit costs 1 Heart!)
         if (Math.abs(b.pos.x - this.punchPos.x) < 1.0 && Math.abs(this.punchPos.y - b.pos.y) < 1.1 && !isAttacking) {
           if (inp.isHugging) {
-            this.courage = Math.min(100, this.courage + dt * 36);
-          } else if (this.hitGraceTimer <= 0) {
-            this.hitGraceTimer = 0.85;
-            this.punchVelY = 6.2;
-            this.isGrounded = false;
-            this.shakeRig.addTrauma(0.28);
-            this.tweens.squash(this.punchRig.bodyGroup, 0.78, 0.18);
-            this.audio.playSnag();
-            this.spawnComicPopup('好痛!', this.punchPos, '#ff9f7f');
+            this.courage = Math.min(100, this.courage + dt * 40);
+          } else {
+            this.damagePlayer('被抓傷! -1❤️');
           }
         }
       }
@@ -906,13 +1090,18 @@ export class PunchGame {
       const inFrontSweep =
         this.plushieChain.isWhipping() &&
         b.pos.x >= this.punchPos.x - 0.5 &&
-        b.pos.x <= this.punchPos.x + 3.6 &&
-        Math.abs(this.punchPos.y - b.pos.y) < 1.9;
+        b.pos.x <= this.punchPos.x + 3.8 &&
+        Math.abs(this.punchPos.y - b.pos.y) < 2.0;
 
-      if ((distToPlush < (b.isBoss ? 2.3 : 1.9) || inFrontSweep) && isAttacking && b.stunTimer <= 0) {
+      if ((distToPlush < (b.isBoss ? 2.4 : 1.9) || inFrontSweep) && isAttacking && b.stunTimer <= 0) {
         b.hp--;
-        b.vel.set(this.typhoonTimer > 0 ? 18 : 13, 6.5, (Math.random() - 0.5) * 3);
-        b.stunTimer = b.hp > 0 ? 0.55 : 2.2;
+        if (b.isBoss) {
+          b.bossPips.forEach((pip, idx) => {
+            pip.visible = idx < b.hp;
+          });
+        }
+        b.vel.set(b.isBoss && b.hp > 0 ? 1.5 : this.typhoonTimer > 0 ? 18 : 13, 6.5, (Math.random() - 0.5) * 3);
+        b.stunTimer = b.hp > 0 ? 0.65 : 2.2;
         this.knockCount++;
         this.stageKnocks++;
         this.comboCount++;
@@ -922,7 +1111,7 @@ export class PunchGame {
         this.courage = Math.min(100, this.courage + 22);
         this.shakeRig.addTrauma(this.typhoonTimer > 0 || b.isBoss ? 0.55 : 0.38);
         this.triggerHitstop(this.typhoonTimer > 0 || b.isBoss ? 75 : 45);
-        this.tweens.squash(this.plushieGroup, 0.72, 0.22);
+        this.tweens.squash(this.plushieRig.bodyGroup, 0.72, 0.22);
         this.audio.playPoofHit(this.comboCount);
 
         this.spawnFromPool(this.leafPool, b.pos.clone().add(new THREE.Vector3(0, 0.8, 0)), 6, 0.7, 7, 4, 4);
@@ -930,7 +1119,7 @@ export class PunchGame {
 
         const label =
           b.isBoss && b.hp > 0
-            ? '還沒倒下!!'
+            ? `猴王剩 ${b.hp} 血!`
             : this.typhoonTimer > 0
             ? 'ドカン!!'
             : this.comboCount >= 2
@@ -943,7 +1132,7 @@ export class PunchGame {
       b.mesh.position.set(b.pos.x, b.pos.y + walkBob, b.pos.z);
     }
 
-    // 6. Update Pooled Particles
+    // 7. Update Pooled Particles
     const updatePool = (pool: ParticleItem[], gravity: number, spin: number) => {
       for (const p of pool) {
         if (!p.active) continue;
@@ -966,7 +1155,7 @@ export class PunchGame {
     updatePool(this.heartPool, 1.5, 0);
     updatePool(this.snowPool, 0, 0);
 
-    // 7. Real-Time Feel Updates (Tweens, Monotonic Smooth Camera, Trauma Shake, PopupPool)
+    // 8. Real-Time Feel Updates (Tweens, Smooth Camera, Trauma Shake, PopupPool)
     this.tweens.update(realDt);
     this.popups.update(realDt);
 
@@ -975,15 +1164,14 @@ export class PunchGame {
     const camY = isPortrait ? 4.4 : 3.6;
     const lookAhead = isPortrait ? 2.1 : 3.3;
 
-    // Monotonic smooth camera follow: never yanks backward cleanly on bumps!
-    this.camFollowX = THREE.MathUtils.lerp(this.camFollowX, Math.max(this.camFollowX - 0.5, this.punchPos.x), 0.14);
-    this.camera.position.set(this.camFollowX + lookAhead, camY + this.punchPos.y * 0.25, camZ);
-    this.camera.lookAt(this.camFollowX + lookAhead * 0.88, 1.35 + this.punchPos.y * 0.2, 0);
+    this.camFollowX = THREE.MathUtils.lerp(this.camFollowX, Math.max(this.camFollowX - 0.4, this.punchPos.x), 0.14);
+    this.camera.position.set(this.camFollowX + lookAhead, camY + Math.max(0, this.punchPos.y) * 0.25, camZ);
+    this.camera.lookAt(this.camFollowX + lookAhead * 0.88, 1.35 + Math.max(0, this.punchPos.y) * 0.2, 0);
     this.shakeRig.update(realDt, this.camera);
 
-    // 8. Check Level Goal Reached!
-    if (this.punchPos.x >= this.levelCfg.length && !this.levelCleared) {
-      this.levelCleared = true;
+    // 9. Check Level Goal Reached!
+    if (this.punchPos.x >= this.levelCfg.length && !this.levelEnded) {
+      this.levelEnded = true;
       this.setPaused(true);
       if (isWinter) {
         this.callbacks.onWinterComplete();
@@ -994,7 +1182,7 @@ export class PunchGame {
           (this.stageFruits / totalFruits +
             Math.min(1, this.stageKnocks / Math.max(1, this.levelCfg.bullyCount))) /
           2;
-        const stars = ratio >= 0.7 ? 3 : ratio >= 0.35 ? 2 : 1;
+        const stars = this.hearts === 3 && ratio >= 0.65 ? 3 : ratio >= 0.35 ? 2 : 1;
         this.callbacks.onLevelClear({
           levelIndex: this.currentLevelIdx,
           knocks: this.stageKnocks,
@@ -1010,6 +1198,8 @@ export class PunchGame {
   }
 
   private updateHUD(): void {
+    this.heartsBadge.textContent = '❤️'.repeat(this.hearts) + '🤍'.repeat(this.maxHearts - this.hearts);
+
     const pct = Math.round(this.courage);
     this.courageFill.style.width = `${pct}%`;
     this.couragePct.textContent = `${pct}%`;

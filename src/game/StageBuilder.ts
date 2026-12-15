@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { LevelConfig } from './Levels';
-import { addToonOutline, createContactShadow } from './Models';
+import { addToonOutline, createContactShadow, toonMat } from './Models';
 import {
   getGroundTexture,
   getSkyGradientTexture,
@@ -12,6 +12,18 @@ export interface StagePlatform {
   xMin: number;
   xMax: number;
   topY: number;
+}
+
+export interface HazardPit {
+  xMin: number;
+  xMax: number;
+}
+
+export interface SpringTire {
+  mesh: THREE.Mesh;
+  x: number;
+  y: number;
+  cooldown: number;
 }
 
 export interface RockObstacle {
@@ -27,21 +39,68 @@ export interface RockObstacle {
 
 export interface StageBuildResult {
   platforms: StagePlatform[];
+  pits: HazardPit[];
+  springs: SpringTire[];
   rocks: RockObstacle[];
-  animatedProps: { mesh: THREE.Object3D; kind: 'tire' | 'lantern' | 'cloud' | 'water'; phase: number; baseY: number }[];
-  groundMat: THREE.MeshToonMaterial;
+  animatedProps: {
+    mesh: THREE.Object3D;
+    kind: 'tire' | 'lantern' | 'cloud' | 'water';
+    phase: number;
+    baseY: number;
+  }[];
+}
+
+function createSculptedTree(
+  trunkMat: THREE.Material,
+  leafColors: number[],
+  idx: number,
+  isWinter: boolean
+): THREE.Group {
+  const g = new THREE.Group();
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.42, 3.6, 7), trunkMat);
+  trunk.position.y = 1.8;
+  addToonOutline(trunk, 1.07);
+  g.add(trunk);
+
+  if (isWinter) {
+    for (let tier = 0; tier < 3; tier++) {
+      const cone = new THREE.Mesh(
+        new THREE.ConeGeometry(1.75 - tier * 0.38, 1.9, 7),
+        toonMat({ color: leafColors[tier % leafColors.length] })
+      );
+      cone.position.y = 2.6 + tier * 1.15;
+      addToonOutline(cone, 1.06);
+      g.add(cone);
+    }
+  } else {
+    const offsets: [number, number, number, number][] = [
+      [0, 4.1, 0, 1.65],
+      [-1.05, 3.55, 0.25, 1.2],
+      [1.05, 3.65, -0.2, 1.25],
+    ];
+    for (let j = 0; j < offsets.length; j++) {
+      const [ox, oy, oz, rad] = offsets[j];
+      const puff = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(rad, 1),
+        toonMat({ color: leafColors[(idx + j) % leafColors.length] })
+      );
+      puff.position.set(ox, oy, oz);
+      puff.scale.set(1.1, 0.85, 1.0);
+      addToonOutline(puff, 1.06);
+      g.add(puff);
+    }
+  }
+  return g;
 }
 
 /**
- * Builds 5 genuinely distinct 3D architectural stage biomes so every level looks & plays uniquely:
- * 1. Morning Meadow Zoo (pond, lily pads, rope bridge, sunlit greenery, zoo signage)
- * 2. Boulder Gorge & Bridges (elevated wooden platforms, canyon cliffs, waterfall, rolling rocks)
- * 3. Sunset Tire Jungle (glowing sunset disc, tall towers, swinging tires, red lanterns)
- * 4. Crimson Autumn Shrine (maple trees, stone torii gates, temple steps, boss arena courtyard)
- * 5. Snowy Night "War for the Apes" Finale (moonlit winter canyon, frozen pond, snow pines, memorial lanterns)
+ * Builds 5 distinct 3D architectural stage biomes with jumpable platforms, hazard pits,
+ * bouncy spring tires, sculpted multi-cluster trees, grass tufts, and 3-tone cel materials.
  */
 export function buildStageBiome(worldGroup: THREE.Group, cfg: LevelConfig): StageBuildResult {
   const platforms: StagePlatform[] = [];
+  const pits: HazardPit[] = [];
+  const springs: SpringTire[] = [];
   const rocks: RockObstacle[] = [];
   const animatedProps: StageBuildResult['animatedProps'] = [];
 
@@ -59,7 +118,7 @@ export function buildStageBiome(worldGroup: THREE.Group, cfg: LevelConfig): Stag
   const isWinter = biomeKey === 'winter';
   const trackLen = cfg.length + 46;
 
-  // 1. Sky Gradient Backdrop + Sun/Moon Disc + Clouds
+  // 1. Sky Gradient Backdrop + Celestial Disc + Clouds
   const skyPalettes: Record<typeof biomeKey, [string, string, string]> = {
     meadow: ['#38bdf8', '#93c5fd', '#fef9c3'],
     gorge: ['#0284c7', '#7dd3fc', '#fde68a'],
@@ -69,16 +128,15 @@ export function buildStageBiome(worldGroup: THREE.Group, cfg: LevelConfig): Stag
   };
   const [skyTop, skyMid, skyBot] = skyPalettes[biomeKey];
   const skyPlane = new THREE.Mesh(
-    new THREE.PlaneGeometry(trackLen + 60, 44),
+    new THREE.PlaneGeometry(trackLen + 60, 46),
     new THREE.MeshBasicMaterial({
       map: getSkyGradientTexture(skyTop, skyMid, skyBot),
       depthWrite: false,
     })
   );
-  skyPlane.position.set(cfg.length * 0.5, 13, -24);
+  skyPlane.position.set(cfg.length * 0.5, 13, -25);
   worldGroup.add(skyPlane);
 
-  // Sun or Moon Disc
   const celestialColor =
     biomeKey === 'sunset'
       ? 0xff595e
@@ -88,13 +146,12 @@ export function buildStageBiome(worldGroup: THREE.Group, cfg: LevelConfig): Stag
       ? 0xe2e8f0
       : 0xfff3b0;
   const celestial = new THREE.Mesh(
-    new THREE.CircleGeometry(isWinter ? 2.4 : 3.2, 24),
+    new THREE.CircleGeometry(isWinter ? 2.4 : 3.4, 24),
     new THREE.MeshBasicMaterial({ color: celestialColor })
   );
-  celestial.position.set(cfg.length * 0.68, isWinter ? 12.5 : 11.2, -22.5);
+  celestial.position.set(cfg.length * 0.68, isWinter ? 12.5 : 11.4, -23);
   worldGroup.add(celestial);
 
-  // Floating stylized clouds
   const cloudMat = new THREE.MeshBasicMaterial({
     color: biomeKey === 'sunset' ? 0xfdba74 : isWinter ? 0x64748b : 0xffffff,
     transparent: true,
@@ -114,16 +171,54 @@ export function buildStageBiome(worldGroup: THREE.Group, cfg: LevelConfig): Stag
     animatedProps.push({ mesh: cloud, kind: 'cloud', phase: x * 0.2, baseY: cy });
   }
 
-  // 2. Textured Ground Track (deep in Z so portrait phones never show sky underneath)
-  const groundMat = new THREE.MeshToonMaterial({
+  // 2. Segmented Ground With Real Jumpable Pits (Levels 2, 3, 4)
+  const groundMat = toonMat({
     color: 0xffffff,
     map: getGroundTexture(biomeKey, Math.ceil(trackLen / 10)),
   });
-  const ground = new THREE.Mesh(new THREE.BoxGeometry(trackLen, 12, 42), groundMat);
-  ground.position.set(trackLen / 2 - 16, -6.0, 9);
-  worldGroup.add(ground);
 
-  // 3. Distant Parallax Silhouette Peaks / Cliffs
+  if (biomeKey === 'gorge' || biomeKey === 'sunset' || biomeKey === 'autumn') {
+    const pitPositions =
+      biomeKey === 'gorge'
+        ? [28, 56, 78]
+        : biomeKey === 'sunset'
+        ? [34, 68, 92]
+        : [36, 72];
+    for (const px of pitPositions) {
+      pits.push({ xMin: px - 2.3, xMax: px + 2.3 });
+    }
+  }
+
+  let cursorX = -16;
+  const pitDepthMat = new THREE.MeshBasicMaterial({ color: biomeKey === 'gorge' ? 0x0284c7 : 0x1e1815 });
+  const woodMat = toonMat({ color: 0xffffff, map: getWoodTexture(2) });
+  const stoneMat = toonMat({ color: 0xffffff, map: getStoneTexture(biomeKey === 'autumn') });
+
+  for (const pit of pits) {
+    const segLen = pit.xMin - cursorX;
+    if (segLen > 0) {
+      const seg = new THREE.Mesh(new THREE.BoxGeometry(segLen, 12, 42), groundMat);
+      seg.position.set(cursorX + segLen / 2, -6.0, 9);
+      worldGroup.add(seg);
+    }
+    // Visual hazard gap + glowing warning rim + bouncy tire before pit!
+    const pitWidth = pit.xMax - pit.xMin;
+    const gapBed = new THREE.Mesh(new THREE.BoxGeometry(pitWidth, 10, 42), pitDepthMat);
+    gapBed.position.set((pit.xMin + pit.xMax) / 2, -6.5, 9);
+    const rimWarnL = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.22, 3.2), toonMat({ color: 0xffbe0b }));
+    rimWarnL.position.set(pit.xMin - 0.2, 0.06, 0);
+    const rimWarnR = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.22, 3.2), toonMat({ color: 0xffbe0b }));
+    rimWarnR.position.set(pit.xMax + 0.2, 0.06, 0);
+    worldGroup.add(gapBed, rimWarnL, rimWarnR);
+
+    cursorX = pit.xMax;
+  }
+  const tailLen = cfg.length + 34 - cursorX;
+  const tailGround = new THREE.Mesh(new THREE.BoxGeometry(tailLen, 12, 42), groundMat);
+  tailGround.position.set(cursorX + tailLen / 2, -6.0, 9);
+  worldGroup.add(tailGround);
+
+  // 3. Distant Layered Mountain Silhouettes
   const peakColor =
     biomeKey === 'meadow'
       ? 0x6b9e78
@@ -134,20 +229,30 @@ export function buildStageBiome(worldGroup: THREE.Group, cfg: LevelConfig): Stag
       : biomeKey === 'autumn'
       ? 0x9a4c3b
       : 0x334155;
-  const peakMat = new THREE.MeshToonMaterial({ color: peakColor });
+  const peakMat = toonMat({ color: peakColor });
   for (let x = -10; x < cfg.length + 26; x += 20) {
     const h = 9 + ((x * 7) % 6);
-    const peak = new THREE.Mesh(new THREE.ConeGeometry(8.5, h, biomeKey === 'gorge' ? 4 : 6), peakMat);
+    const peak = new THREE.Mesh(new THREE.ConeGeometry(9, h, 5), peakMat);
     peak.position.set(x, h * 0.42, -16);
     worldGroup.add(peak);
   }
 
-  const woodMat = new THREE.MeshToonMaterial({ color: 0xffffff, map: getWoodTexture(2) });
-  const stoneMat = new THREE.MeshToonMaterial({ color: 0xffffff, map: getStoneTexture(biomeKey === 'autumn') });
+  // 4. Bouncy Spring Tires + Elevated Platforms + Biome Props
+  const tireMat = toonMat({ color: 0x222639 });
+  const springCoreMat = new THREE.MeshBasicMaterial({ color: 0xffbe0b });
 
-  // 4. Biome-Specific Midground Props & Jumpable Platforms!
+  const addSpringTire = (sx: number) => {
+    const tire = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.22, 8, 14), tireMat);
+    tire.rotation.x = Math.PI / 2;
+    tire.position.set(sx, 0.22, 0);
+    addToonOutline(tire, 1.09);
+    const core = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.18, 12), springCoreMat);
+    core.position.set(sx, 0.16, 0);
+    worldGroup.add(tire, core);
+    springs.push({ mesh: tire, x: sx, y: 0.22, cooldown: 0 });
+  };
+
   if (biomeKey === 'meadow') {
-    // Zoo Pond / Moat strips + Wooden Bridges + Zoo Signposts
     const waterMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85 });
     for (let x = 22; x < cfg.length - 12; x += 28) {
       const pond = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.4, 0.08, 16), waterMat);
@@ -155,24 +260,22 @@ export function buildStageBiome(worldGroup: THREE.Group, cfg: LevelConfig): Stag
       worldGroup.add(pond);
       animatedProps.push({ mesh: pond, kind: 'water', phase: x, baseY: 0.04 });
 
-      // Elevated wooden plank deck with support posts (clear headroom underneath!)
+      addSpringTire(x - 5.2);
       const deck = new THREE.Mesh(new THREE.BoxGeometry(6.5, 0.32, 2.2), woodMat);
-      deck.position.set(x, 1.95, 0);
+      deck.position.set(x, 1.98, 0);
       addToonOutline(deck, 1.04);
       for (const px of [x - 2.9, x + 2.9]) {
-        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 1.95, 6), woodMat);
-        leg.position.set(px, 0.975, -0.85);
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 1.98, 6), woodMat);
+        leg.position.set(px, 0.99, -0.85);
         addToonOutline(leg, 1.08);
         worldGroup.add(leg);
       }
       worldGroup.add(deck);
-      platforms.push({ xMin: x - 3.25, xMax: x + 3.25, topY: 2.11 });
+      platforms.push({ xMin: x - 3.25, xMax: x + 3.25, topY: 2.14 });
     }
   } else if (biomeKey === 'gorge') {
-    // Canyon Cliffs + Multi-tier Wooden Bridges + Waterfalls
     const waterFallMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.78 });
-    for (let x = 16; x < cfg.length - 10; x += 20) {
-      // Cliff wall in back + waterfall
+    for (let x = 18; x < cfg.length - 10; x += 22) {
       const cliff = new THREE.Mesh(new THREE.BoxGeometry(6, 7.5, 2.6), stoneMat);
       cliff.position.set(x, 3.7, -5.6);
       addToonOutline(cliff, 1.03);
@@ -180,44 +283,41 @@ export function buildStageBiome(worldGroup: THREE.Group, cfg: LevelConfig): Stag
       fall.position.set(x, 3.6, -4.2);
       worldGroup.add(cliff, fall);
 
-      // Stepped elevated gorge bridge with support legs
+      addSpringTire(x - 5.6);
       const bridge = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.34, 2.4), woodMat);
-      bridge.position.set(x, 2.05, 0);
+      bridge.position.set(x, 2.08, 0);
       addToonOutline(bridge, 1.04);
       for (const px of [x - 3.2, x + 3.2]) {
-        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 2.05, 6), woodMat);
-        leg.position.set(px, 1.025, -0.9);
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 2.08, 6), woodMat);
+        leg.position.set(px, 1.04, -0.9);
         addToonOutline(leg, 1.08);
         worldGroup.add(leg);
       }
       worldGroup.add(bridge);
-      platforms.push({ xMin: x - 3.6, xMax: x + 3.6, topY: 2.22 });
+      platforms.push({ xMin: x - 3.6, xMax: x + 3.6, topY: 2.25 });
     }
   } else if (biomeKey === 'sunset') {
-    // Tall Zoo Climbing Towers, Swinging Tires, Paper Lanterns, Elevated Decks
-    const tireMat = new THREE.MeshToonMaterial({ color: 0x1e293b });
     const lanternMat = new THREE.MeshBasicMaterial({ color: 0xff595e });
-    for (let x = 15; x < cfg.length - 10; x += 18) {
+    for (let x = 16; x < cfg.length - 10; x += 19) {
+      addSpringTire(x - 4.8);
       const tower = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.34, 2.3), woodMat);
-      tower.position.set(x, 2.05, 0);
+      tower.position.set(x, 2.08, 0);
       addToonOutline(tower, 1.04);
       for (const px of [x - 2.4, x + 2.4]) {
-        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 2.05, 6), woodMat);
-        leg.position.set(px, 1.025, -0.9);
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 2.08, 6), woodMat);
+        leg.position.set(px, 1.04, -0.9);
         addToonOutline(leg, 1.08);
         worldGroup.add(leg);
       }
       worldGroup.add(tower);
-      platforms.push({ xMin: x - 2.8, xMax: x + 2.8, topY: 2.22 });
+      platforms.push({ xMin: x - 2.8, xMax: x + 2.8, topY: 2.25 });
 
-      // Background hanging tire swing
       const tire = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.16, 6, 12), tireMat);
       tire.position.set(x + 4, 2.5, -3.5);
       addToonOutline(tire, 1.08);
       worldGroup.add(tire);
       animatedProps.push({ mesh: tire, kind: 'tire', phase: x * 0.4, baseY: 2.5 });
 
-      // Glowing red lantern
       const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), lanternMat);
       lantern.scale.set(0.85, 1.25, 0.85);
       lantern.position.set(x, 3.2, -3.5);
@@ -225,10 +325,8 @@ export function buildStageBiome(worldGroup: THREE.Group, cfg: LevelConfig): Stag
       animatedProps.push({ mesh: lantern, kind: 'lantern', phase: x * 0.3, baseY: 3.2 });
     }
   } else if (biomeKey === 'autumn') {
-    // Stone Torii Gates + Temple Steps + Crimson & Gold Maple Trees
-    const toriiMat = new THREE.MeshToonMaterial({ color: 0xd62828 });
-    for (let x = 16; x < cfg.length - 18; x += 24) {
-      // Torii Gate framing the background
+    const toriiMat = toonMat({ color: 0xd62828 });
+    for (let x = 18; x < cfg.length - 22; x += 24) {
       const pL = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.25, 5.2, 8), toriiMat);
       pL.position.set(x - 1.8, 2.6, -3.4);
       const pR = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.25, 5.2, 8), toriiMat);
@@ -238,23 +336,22 @@ export function buildStageBiome(worldGroup: THREE.Group, cfg: LevelConfig): Stag
       addToonOutline(topBar, 1.04);
       worldGroup.add(pL, pR, topBar);
 
-      // Stone temple bridge platform with clean headroom below
-      const step = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.42, 2.4), stoneMat);
-      step.position.set(x, 1.98, 0);
+      addSpringTire(x - 5.2);
+      const step = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.4, 2.4), stoneMat);
+      step.position.set(x, 2.02, 0);
       addToonOutline(step, 1.04);
       for (const px of [x - 3.0, x + 3.0]) {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.98, 0.55), stoneMat);
-        leg.position.set(px, 0.99, -0.9);
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.55, 2.02, 0.55), stoneMat);
+        leg.position.set(px, 1.01, -0.9);
         addToonOutline(leg, 1.06);
         worldGroup.add(leg);
       }
       worldGroup.add(step);
-      platforms.push({ xMin: x - 3.4, xMax: x + 3.4, topY: 2.19 });
+      platforms.push({ xMin: x - 3.4, xMax: x + 3.4, topY: 2.22 });
     }
   } else if (biomeKey === 'winter') {
-    // War for the Planet of the Apes: Frozen Ice Pond, Snow-Dusted Pines, Keeper Memorial Lanterns
-    const iceMat = new THREE.MeshToonMaterial({ color: 0xa5f3fc });
-    const snowCapMat = new THREE.MeshToonMaterial({ color: 0xf1f5f9 });
+    const iceMat = toonMat({ color: 0xa5f3fc });
+    const snowCapMat = toonMat({ color: 0xf1f5f9 });
     const warmLanternMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
 
     const frozenPond = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 4.5, 0.06, 18), iceMat);
@@ -273,32 +370,40 @@ export function buildStageBiome(worldGroup: THREE.Group, cfg: LevelConfig): Stag
     }
   }
 
-  // 5. Biome Trees along background
-  const trunkMat = new THREE.MeshToonMaterial({ color: isWinter ? 0x3b4252 : 0x6f4e37 });
+  // 5. Multi-cluster Sculpted Biome Trees + Grass Tufts
+  const trunkMat = toonMat({ color: isWinter ? 0x3b4252 : 0x6f4e37 });
   const treeColors: Record<typeof biomeKey, number[]> = {
-    meadow: [0x65a30d, 0x84cc16],
-    gorge: [0x4d7c0f, 0x65a30d],
-    sunset: [0xd97706, 0x65a30d],
-    autumn: [0xdc2626, 0xf59e0b],
-    winter: [0xe2e8f0, 0xcbd5e1],
+    meadow: [0x65a30d, 0x84cc16, 0x4d7c0f],
+    gorge: [0x4d7c0f, 0x65a30d, 0x3f6212],
+    sunset: [0xd97706, 0x65a30d, 0xf59e0b],
+    autumn: [0xdc2626, 0xf59e0b, 0xb91c1c],
+    winter: [0xe2e8f0, 0xcbd5e1, 0x94a3b8],
   };
 
-  for (let x = -4; x < cfg.length + 18; x += 10) {
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 3.4, 7), trunkMat);
-    trunk.position.set(x, 1.7, -5.2);
-    addToonOutline(trunk, 1.06);
-    const leafCol = treeColors[biomeKey][(Math.abs(x) / 10) % 2 | 0];
-    const crownGeo = isWinter ? new THREE.ConeGeometry(1.7, 3.6, 7) : new THREE.IcosahedronGeometry(2.1, 0);
-    const crown = new THREE.Mesh(crownGeo, new THREE.MeshToonMaterial({ color: leafCol }));
-    crown.position.set(x, isWinter ? 3.8 : 4.0, -5.2);
-    addToonOutline(crown, 1.05);
-    worldGroup.add(trunk, crown);
+  for (let x = -4, idx = 0; x < cfg.length + 18; x += 9, idx++) {
+    const tree = createSculptedTree(trunkMat, treeColors[biomeKey], idx, isWinter);
+    tree.position.set(x, 0, -5.2 - (idx % 2) * 1.1);
+    worldGroup.add(tree);
+
+    // Low grass / snow tufts along path edge (skip inside pits)
+    const inPit = pits.some((p) => x > p.xMin - 0.8 && x < p.xMax + 0.8);
+    if (!inPit) {
+      const tuft = new THREE.Mesh(
+        new THREE.ConeGeometry(0.32, 0.45, 5),
+        toonMat({ color: treeColors[biomeKey][0] })
+      );
+      tuft.position.set(x + 2.2, 0.2, -2.3);
+      worldGroup.add(tuft);
+    }
   }
 
-  // 6. Rocks (Now Jumpable Platforms + Smooth Side Vault, some roll gently in Gorge!)
-  const rockMat = new THREE.MeshToonMaterial({ color: 0xffffff, map: getStoneTexture(biomeKey === 'autumn') });
+  // 6. Rocks (Skip pits! Jumpable Platforms + Smooth Side Vault)
+  const rockMat = toonMat({ color: 0xffffff, map: getStoneTexture(biomeKey === 'autumn') });
   for (let i = 0; i < cfg.rockCount; i++) {
-    const rx = 14 + (i * (cfg.length - 22)) / Math.max(1, cfg.rockCount);
+    let rx = 13 + (i * (cfg.length - 24)) / Math.max(1, cfg.rockCount);
+    if (pits.some((p) => rx > p.xMin - 2.0 && rx < p.xMax + 2.0)) {
+      rx += 4.2;
+    }
     const r = 0.8 + (i % 2) * 0.22;
     const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 0), rockMat);
     rock.position.set(rx, r * 0.55, 0);
@@ -315,13 +420,13 @@ export function buildStageBiome(worldGroup: THREE.Group, cfg: LevelConfig): Stag
       topY: r * 1.15,
       radius: r,
       graceTimer: 0,
-      movingAmp: isMoving ? 1.8 : 0,
+      movingAmp: isMoving ? 1.5 : 0,
       movingPhase: i * 1.3,
     });
   }
 
   // 7. Finish Goal Arch
-  const postMat = new THREE.MeshToonMaterial({ color: isWinter ? 0xfde68a : 0xffbe0b });
+  const postMat = toonMat({ color: isWinter ? 0xfde68a : 0xffbe0b });
   const postL = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 4.6, 8), postMat);
   postL.position.set(cfg.length, 2.3, -2.3);
   const postR = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 4.6, 8), postMat);
@@ -331,18 +436,17 @@ export function buildStageBiome(worldGroup: THREE.Group, cfg: LevelConfig): Stag
   addToonOutline(banner, 1.05);
   worldGroup.add(postL, postR, banner);
 
-  // If Winter Finale, add warm flowers/fruit shrine right at the finish clearing!
   if (isWinter) {
     const flowerColors = [0xffbe0b, 0xff9f1c, 0xff8fa3, 0xffe14d];
-    for (let f = 0; f < 8; f++) {
+    for (let f = 0; f < 10; f++) {
       const fl = new THREE.Mesh(
-        new THREE.SphereGeometry(0.22, 8, 8),
+        new THREE.SphereGeometry(0.24, 8, 8),
         new THREE.MeshBasicMaterial({ color: flowerColors[f % flowerColors.length] })
       );
-      fl.position.set(cfg.length + (f - 3.5) * 0.65, 0.2, (f % 2 === 0 ? -1.4 : 1.4));
+      fl.position.set(cfg.length + (f - 4.5) * 0.6, 0.22, f % 2 === 0 ? -1.4 : 1.4);
       worldGroup.add(fl);
     }
   }
 
-  return { platforms, rocks, animatedProps, groundMat };
+  return { platforms, pits, springs, rocks, animatedProps };
 }
