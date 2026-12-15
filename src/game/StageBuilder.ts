@@ -349,6 +349,17 @@ export function buildStageBiome(worldGroup: THREE.Group, cfg: LevelConfig): Stag
       worldGroup.add(step);
       platforms.push({ xMin: x - 3.4, xMax: x + 3.4, topY: 2.22 });
     }
+
+    // Grand Boss Shrine Courtyard marker at x = cfg.length - 12
+    const arenaX = cfg.length - 12;
+    const bossGateL = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.36, 6.2, 8), toriiMat);
+    bossGateL.position.set(arenaX, 3.1, -3.6);
+    const bossGateR = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.36, 6.2, 8), toriiMat);
+    bossGateR.position.set(arenaX + 7.5, 3.1, -3.6);
+    const bossLint = new THREE.Mesh(new THREE.BoxGeometry(9.5, 0.55, 0.65), toriiMat);
+    bossLint.position.set(arenaX + 3.75, 6.0, -3.6);
+    addToonOutline(bossLint, 1.04);
+    worldGroup.add(bossGateL, bossGateR, bossLint);
   } else if (biomeKey === 'winter') {
     const iceMat = toonMat({ color: 0xa5f3fc });
     const snowCapMat = toonMat({ color: 0xf1f5f9 });
@@ -367,6 +378,11 @@ export function buildStageBiome(worldGroup: THREE.Group, cfg: LevelConfig): Stag
       cap.position.set(x, 2.42, -2.7);
       worldGroup.add(post, flame, cap);
       animatedProps.push({ mesh: flame, kind: 'lantern', phase: x * 0.5, baseY: 2.15 });
+
+      const drift = new THREE.Mesh(new THREE.SphereGeometry(1.8, 10, 8), snowCapMat);
+      drift.scale.set(1.5, 0.38, 0.9);
+      drift.position.set(x + 4, 0.1, -3.5);
+      worldGroup.add(drift);
     }
   }
 
@@ -382,7 +398,10 @@ export function buildStageBiome(worldGroup: THREE.Group, cfg: LevelConfig): Stag
 
   for (let x = -4, idx = 0; x < cfg.length + 18; x += 9, idx++) {
     const tree = createSculptedTree(trunkMat, treeColors[biomeKey], idx, isWinter);
-    tree.position.set(x, 0, -5.2 - (idx % 2) * 1.1);
+    const tScale = 0.85 + (idx % 3) * 0.18;
+    tree.scale.setScalar(tScale);
+    tree.rotation.y = (idx % 5) * 0.6;
+    tree.position.set(x, 0, -5.2 - (idx % 3) * 1.15);
     worldGroup.add(tree);
 
     // Low grass / snow tufts along path edge (skip inside pits)

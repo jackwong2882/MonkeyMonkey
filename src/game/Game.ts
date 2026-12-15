@@ -33,6 +33,10 @@ interface BullyMonkey {
   mesh: THREE.Group;
   telegraphHalo: THREE.Mesh;
   bossPips: THREE.Mesh[];
+  armL: THREE.Mesh;
+  armR: THREE.Mesh;
+  legL: THREE.Mesh;
+  legR: THREE.Mesh;
   pos: THREE.Vector3;
   vel: THREE.Vector3;
   stunTimer: number;
@@ -201,6 +205,8 @@ export class PunchGame {
   private speedLines = document.getElementById('speed-lines')!;
   private winterBanner = document.getElementById('winter-banner')!;
   private winterFill = document.getElementById('winter-progress-fill')!;
+  private bossBanner = document.getElementById('boss-banner')!;
+  private bossHpText = document.getElementById('boss-hp-text')!;
   private letterboxTop = document.getElementById('letterbox-top')!;
   private letterboxBottom = document.getElementById('letterbox-bottom')!;
 
@@ -503,28 +509,35 @@ export class PunchGame {
       this.fruits.push({ mesh, pos, collected: false, isOrange, phase: i * 0.7 });
     }
 
-    // Bully Monkeys (Skip pits! Boss placed in Stage 4 final shrine courtyard)
+    // Bully Monkeys (Skip pits! Stage 3 clusters packs for Typhoon combos; Stage 4 Boss at courtyard)
     for (let i = 0; i < this.levelCfg.bullyCount; i++) {
       let bx = 13 + (i * (this.levelCfg.length - 20)) / Math.max(1, this.levelCfg.bullyCount);
+      if (this.levelCfg.id === 3 && i % 3 === 2) {
+        bx -= 2.4;
+      }
       const isBoss = !!this.levelCfg.hasBoss && i === this.levelCfg.bullyCount - 1;
       if (isBoss) {
-        bx = this.levelCfg.length - 6;
+        bx = this.levelCfg.length - 6.5;
       } else if (this.pits.some((p) => bx >= p.xMin - 1.4 && bx <= p.xMax + 1.4)) {
         bx += 3.8;
       }
 
       const isLeaper = !isWinter && !isBoss && this.levelCfg.id >= 2 && i % 3 === 1;
-      const { group, telegraphHalo, bossPips } = createBullyMesh(isBoss, isWinter, isLeaper);
-      const zPos = isWinter ? (i % 2 === 0 ? -1.5 : 1.5) : 0;
+      const { group, telegraphHalo, bossPips, armL, armR, legL, legR } = createBullyMesh(isBoss, isWinter, isLeaper);
+      const zPos = isWinter ? (i % 2 === 0 ? -1.65 : 1.65) : 0;
       const pos = new THREE.Vector3(bx, 0, zPos);
       group.position.copy(pos);
-      group.rotation.y = 0.28;
+      group.rotation.y = isWinter ? (zPos > 0 ? -Math.PI * 0.5 : Math.PI * 0.5) : 0.28;
       this.worldGroup.add(group);
 
       this.bullies.push({
         mesh: group,
         telegraphHalo,
         bossPips,
+        armL,
+        armR,
+        legL,
+        legR,
         pos,
         vel: new THREE.Vector3(),
         stunTimer: 0,
@@ -532,7 +545,7 @@ export class PunchGame {
         maxHp: isBoss ? 3 : 1,
         isBoss,
         isLeaper,
-        leapCooldown: 1.5 + (i % 3) * 0.4,
+        leapCooldown: 1.4 + (i % 3) * 0.35,
         partedOffset: 0,
         phaseOffset: i * 1.1,
       });
@@ -540,6 +553,7 @@ export class PunchGame {
 
     this.actBadge.textContent = this.levelCfg.shortName;
     this.speedLines.classList.add('hidden');
+    this.bossBanner.classList.add('hidden');
     this.updateHUD();
   }
 
@@ -561,16 +575,17 @@ export class PunchGame {
     const armLen = Math.max(0.25, this.tmpDir.length());
     this.tmpDir.normalize();
     this.plushieRig.armBridge.quaternion.setFromUnitVectors(this.tmpUp, this.tmpDir);
-    this.plushieRig.armBridge.scale.set(1, armLen * 0.65, 1);
+    this.plushieRig.armBridge.scale.set(1, armLen * 0.62, 1);
 
-    // 2. Plushie Torso + Floppy Legs at node 3
+    // 2. Plushie Torso + Floppy Legs at node 3 (facing slightly toward camera so iconic orange face pops)
     this.plushieRig.bodyGroup.position.copy(bodyNode);
-    const dragTiltZ = Math.atan2(anchor.y - bodyNode.y, anchor.x - bodyNode.x) * 0.42;
-    this.plushieRig.bodyGroup.rotation.set(0, -1.15, isHugging ? -0.15 : 0.28 + dragTiltZ);
+    const dragTiltZ = Math.atan2(anchor.y - bodyNode.y, anchor.x - bodyNode.x) * 0.38;
+    const facingY = isHugging ? -0.45 : -0.65;
+    this.plushieRig.bodyGroup.rotation.set(0, facingY, isHugging ? -0.1 : 0.24 + dragTiltZ);
 
     // 3. Plushie Head at node 4 (independent inertia flop!)
-    this.plushieRig.headGroup.position.copy(headNode).add(new THREE.Vector3(0, 0.42, 0));
-    this.plushieRig.headGroup.rotation.set(0, -1.15, dragTiltZ * 1.15);
+    this.plushieRig.headGroup.position.copy(headNode).add(new THREE.Vector3(0, 0.4, 0));
+    this.plushieRig.headGroup.rotation.set(0, facingY, dragTiltZ * 1.1);
 
     this.plushieShadow.position.set(bodyNode.x, 0.02, bodyNode.z);
     this.plushieShadow.scale.setScalar(Math.max(0.45, 1 - bodyNode.y * 0.14));
@@ -631,17 +646,21 @@ export class PunchGame {
     }
 
     if (this.idleDiorama) {
-      const t = now * 0.002;
-      this.punchRig.root.position.set(0, Math.abs(Math.sin(t * 2)) * 0.08, 0);
+      const t = now * 0.004;
+      const jog = Math.sin(t * 2.4);
+      this.punchRig.root.position.set(0, Math.abs(jog) * 0.11, 0);
       this.punchRig.root.rotation.y = -0.35;
-      this.punchRig.armL.rotation.z = Math.sin(t * 2) * 0.3;
-      this.punchRig.armR.rotation.z = -Math.sin(t * 2) * 0.3;
-      const anchor = new THREE.Vector3(0.15, 0.55, 0);
+      this.punchRig.armL.rotation.z = jog * 0.45;
+      this.punchRig.armR.rotation.z = -jog * 0.45;
+      this.punchRig.legL.rotation.z = -jog * 0.5;
+      this.punchRig.legR.rotation.z = jog * 0.5;
+      this.punchRig.scarfTail.rotation.z = Math.PI * 0.65 + Math.sin(t * 4) * 0.2;
+      const anchor = new THREE.Vector3(0.24, 0.72 + Math.abs(jog) * 0.08, 0.26);
       this.plushieChain.update(0.016, anchor, [], false, false, 0);
       this.updatePlushieRigVisuals(anchor, false);
       this.punchShadow.position.set(0, 0.02, 0);
-      this.camera.position.set(1.5 + Math.sin(t * 0.4) * 0.5, 3.2, 9.5);
-      this.camera.lookAt(0.5, 1.1, 0);
+      this.camera.position.set(1.6 + Math.sin(t * 0.25) * 0.45, 3.0, 9.2);
+      this.camera.lookAt(0.4, 1.15, 0);
       this.renderer.render(this.scene, this.camera);
       return;
     }
@@ -731,8 +750,30 @@ export class PunchGame {
 
     const isWinter = !!this.levelCfg.isWinter;
     const progress = Math.min(1, Math.max(0, this.punchPos.x / this.levelCfg.length));
-    const bossAlive = this.bullies.some((b) => b.isBoss && b.hp > 0);
+    const activeBoss = this.bullies.find((b) => b.isBoss && b.hp > 0);
+    const bossAlive = !!activeBoss;
     const inBossLock = !isWinter && bossAlive && this.punchPos.x >= this.levelCfg.length - 12.5;
+
+    if (!isWinter && activeBoss && this.punchPos.x >= this.levelCfg.length - 18) {
+      this.bossBanner.classList.remove('hidden');
+      this.bossHpText.textContent =
+        '❤️'.repeat(activeBoss.hp) + '🤍'.repeat(activeBoss.maxHp - activeBoss.hp);
+    } else {
+      this.bossBanner.classList.add('hidden');
+    }
+
+    // Stage 4 Autumn ambient drifting leaves
+    if (this.levelCfg.id === 4 && Math.random() < 0.16) {
+      this.spawnFromPool(
+        this.leafPool,
+        new THREE.Vector3(this.punchPos.x + 8 + Math.random() * 8, 6.5, (Math.random() - 0.5) * 6),
+        1,
+        2.6,
+        -2.2,
+        -1.2,
+        0.8
+      );
+    }
 
     // 1. Movement & Physics
     if (isWinter) {
@@ -856,7 +897,7 @@ export class PunchGame {
 
       // Forward Whip Plushie
       if (inp.whipTriggered && this.whipCooldown <= 0) {
-        this.whipCooldown = 0.36;
+        this.whipCooldown = 0.26;
         this.plushieChain.triggerForwardWhip();
         this.audio.playWhip();
         this.tweens.squash(this.plushieRig.bodyGroup, 1.28, 0.18);
@@ -911,10 +952,11 @@ export class PunchGame {
       }
     }
 
-    // 2. Expressive Punch-kun Animation
-    const runFreq = isWinter ? 6 : 15;
-    const isMoving = (!isWinter && !inBossLock) || (isWinter && inp.isHugging);
-    const swing = isMoving ? Math.sin(elapsedSec * runFreq) : 0;
+    // 2. Expressive Punch-kun Animation (active ready-step bounce even in Boss duel!)
+    const runFreq = isWinter ? 6 : inBossLock ? 11 : 15;
+    const isMoving = !isWinter || inp.isHugging;
+    const swingAmp = inBossLock ? 0.35 : 1;
+    const swing = isMoving ? Math.sin(elapsedSec * runFreq) * swingAmp : 0;
     const bounceY = this.isGrounded && isMoving ? Math.abs(swing) * (isWinter ? 0.05 : 0.14) : 0;
 
     this.punchRig.root.position.set(this.punchPos.x, this.punchPos.y + bounceY, 0);
@@ -931,8 +973,8 @@ export class PunchGame {
     this.punchShadow.position.set(this.punchPos.x, shadowFloor + 0.02, 0);
     this.punchShadow.scale.setScalar(shadowScale);
 
-    // 3. Articulated Verlet Plushie Rig
-    const anchor = this.punchPos.clone().add(new THREE.Vector3(0.18, 0.62, 0));
+    // 3. Articulated Verlet Plushie Rig anchored to Punch-kun's paw
+    const anchor = this.punchPos.clone().add(new THREE.Vector3(0.24, 0.72 + bounceY, 0.25));
     const snagged = this.plushieChain.update(
       dt,
       anchor,
@@ -999,11 +1041,13 @@ export class PunchGame {
     const isAttacking = this.plushieChain.isWhipping() || this.typhoonTimer > 0;
     for (const b of this.bullies) {
       if (isWinter) {
-        if (this.punchPos.x > b.pos.x - 4.2) {
+        if (this.punchPos.x > b.pos.x - 4.5) {
           const sign = b.pos.z >= 0 ? 1 : -1;
-          b.partedOffset = THREE.MathUtils.lerp(b.partedOffset, sign * 2.3, 0.06);
+          b.partedOffset = THREE.MathUtils.lerp(b.partedOffset, sign * 2.35, 0.06);
           b.mesh.position.set(b.pos.x, 0, b.pos.z + b.partedOffset);
-          b.mesh.rotation.x = 0.25;
+          b.mesh.rotation.x = 0.34;
+          b.armL.rotation.z = 0.05;
+          b.armR.rotation.z = 0.05;
         }
         continue;
       }
@@ -1015,25 +1059,33 @@ export class PunchGame {
         b.vel.y -= 18 * dt;
         if (b.pos.y < 0) {
           b.pos.y = 0;
-          b.vel.x *= 0.86;
+          b.vel.x *= 0.85;
           b.vel.y = 0;
         }
-        b.mesh.rotation.z -= dt * 11;
+        b.mesh.rotation.z = b.isBoss && b.hp > 0 ? Math.sin(b.stunTimer * 24) * 0.32 : b.mesh.rotation.z - dt * 11;
       } else {
         b.mesh.rotation.z = 0;
         const distToPlayer = b.pos.x - this.punchPos.x;
 
         if (b.isBoss && b.hp > 0 && inBossLock) {
-          // Stage 4 Boss Arena AI: hold ground, telegraph leap slam, launch shockwave!
-          b.leapCooldown -= dt;
-          if (b.leapCooldown <= 0.55 && b.leapCooldown > 0) {
-            b.telegraphHalo.visible = true;
-            b.telegraphHalo.scale.setScalar(1 + Math.sin(elapsedSec * 24) * 0.16);
-          } else if (b.leapCooldown <= 0) {
-            b.telegraphHalo.visible = false;
-            b.leapCooldown = 2.6;
-            b.vel.set(0, 8.8, 0);
+          // Stage 4 Boss Arena AI: march aggressively into whip range (punchPos + 2.45), telegraph slam + shockwave!
+          const desiredX = this.punchPos.x + 2.45;
+          if (b.pos.x > desiredX + 0.18 && b.pos.y <= 0.01) {
+            b.pos.x = Math.max(desiredX, b.pos.x - 4.4 * dt);
           }
+
+          if (b.pos.x <= desiredX + 1.2) {
+            b.leapCooldown -= dt;
+            if (b.leapCooldown <= 0.65 && b.leapCooldown > 0) {
+              b.telegraphHalo.visible = true;
+              b.telegraphHalo.scale.setScalar(1 + Math.sin(elapsedSec * 24) * 0.16);
+            } else if (b.leapCooldown <= 0) {
+              b.telegraphHalo.visible = false;
+              b.leapCooldown = 2.4;
+              b.vel.set(0, 9.2, 0);
+            }
+          }
+
           if (b.pos.y > 0 || b.vel.y > 0) {
             b.pos.y += b.vel.y * dt;
             b.vel.y -= 22 * dt;
@@ -1071,7 +1123,7 @@ export class PunchGame {
               b.vel.set(0, 0, 0);
             }
           } else {
-            b.pos.x -= (b.isBoss ? 0 : 2.1) * dt;
+            b.pos.x -= (b.isBoss ? 0 : 2.15) * dt;
           }
         }
 
@@ -1085,23 +1137,39 @@ export class PunchGame {
         }
       }
 
-      // Plushie Whip / Typhoon Hitbox
+      // Plushie Whip / Typhoon Hitbox (generous front sweep + Typhoon aura!)
       const distToPlush = b.pos.distanceTo(plushHead);
       const inFrontSweep =
         this.plushieChain.isWhipping() &&
-        b.pos.x >= this.punchPos.x - 0.5 &&
-        b.pos.x <= this.punchPos.x + 3.8 &&
-        Math.abs(this.punchPos.y - b.pos.y) < 2.0;
+        b.pos.x >= this.punchPos.x - 0.6 &&
+        b.pos.x <= this.punchPos.x + 4.2 &&
+        Math.abs(this.punchPos.y - b.pos.y) < 2.2;
+      const inTyphoonRange =
+        this.typhoonTimer > 0 &&
+        Math.abs(b.pos.x - this.punchPos.x) < 4.2 &&
+        Math.abs(this.punchPos.y - b.pos.y) < 2.5;
 
-      if ((distToPlush < (b.isBoss ? 2.4 : 1.9) || inFrontSweep) && isAttacking && b.stunTimer <= 0) {
+      if ((distToPlush < (b.isBoss ? 2.5 : 1.95) || inFrontSweep || inTyphoonRange) && isAttacking && b.stunTimer <= 0) {
         b.hp--;
         if (b.isBoss) {
           b.bossPips.forEach((pip, idx) => {
             pip.visible = idx < b.hp;
           });
         }
-        b.vel.set(b.isBoss && b.hp > 0 ? 1.5 : this.typhoonTimer > 0 ? 18 : 13, 6.5, (Math.random() - 0.5) * 3);
-        b.stunTimer = b.hp > 0 ? 0.65 : 2.2;
+        if (b.isBoss && b.hp <= 0) {
+          b.vel.set(17, 11.5, -2);
+          b.stunTimer = 3.5;
+          this.bossBanner.classList.add('hidden');
+          this.shockwave.active = false;
+          this.shockwave.mesh.visible = false;
+        } else {
+          b.vel.set(
+            b.isBoss ? 2.4 : this.typhoonTimer > 0 ? 18 : 13,
+            b.isBoss ? 5.2 : 6.2,
+            b.isBoss ? 0 : (Math.random() - 0.5) * 3
+          );
+          b.stunTimer = b.isBoss ? 0.65 : 2.2;
+        }
         this.knockCount++;
         this.stageKnocks++;
         this.comboCount++;
@@ -1120,6 +1188,8 @@ export class PunchGame {
         const label =
           b.isBoss && b.hp > 0
             ? `猴王剩 ${b.hp} 血!`
+            : b.isBoss && b.hp <= 0
+            ? '猴王擊飛!! GO!!'
             : this.typhoonTimer > 0
             ? 'ドカン!!'
             : this.comboCount >= 2
@@ -1128,7 +1198,13 @@ export class PunchGame {
         this.spawnComicPopup(label, b.pos, this.comboCount >= 2 ? '#ff9f1c' : '#ffe14d');
       }
 
-      const walkBob = b.stunTimer <= 0 && b.pos.y <= 0.01 ? Math.abs(Math.sin(elapsedSec * 9 + b.phaseOffset)) * 0.09 : 0;
+      const bStride = b.stunTimer <= 0 ? Math.sin(elapsedSec * 10 + b.phaseOffset) : 0;
+      b.legL.rotation.z = bStride * 0.55;
+      b.legR.rotation.z = -bStride * 0.55;
+      b.armL.rotation.z = 0.35 - bStride * 0.45;
+      b.armR.rotation.z = 0.35 + bStride * 0.45;
+
+      const walkBob = b.stunTimer <= 0 && b.pos.y <= 0.01 ? Math.abs(bStride) * 0.09 : 0;
       b.mesh.position.set(b.pos.x, b.pos.y + walkBob, b.pos.z);
     }
 

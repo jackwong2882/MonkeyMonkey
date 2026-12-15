@@ -132,28 +132,28 @@ export function createPunchRig(): PunchRig {
   addToonOutline(scarfTail, 1.1);
   bodyGroup.add(scarfTail);
 
-  // Arms & Legs
-  const limbGeo = new THREE.CapsuleGeometry(0.11, 0.32, 4, 8);
+  // Arms & Legs with rounded paws
+  const limbGeo = new THREE.CapsuleGeometry(0.11, 0.3, 4, 8);
   const armL = new THREE.Mesh(limbGeo, furMat);
-  armL.position.set(0.05, 0.72, -0.35);
-  addToonOutline(armL, 1.12);
+  armL.position.set(0.06, 0.72, -0.35);
+  addToonOutline(armL, 1.11);
 
   const armR = new THREE.Mesh(limbGeo, furMat);
-  armR.position.set(0.05, 0.72, 0.35);
-  addToonOutline(armR, 1.12);
+  armR.position.set(0.06, 0.72, 0.35);
+  addToonOutline(armR, 1.11);
 
   const legL = new THREE.Mesh(limbGeo, furMat);
   legL.position.set(0, 0.24, -0.17);
-  addToonOutline(legL, 1.12);
+  addToonOutline(legL, 1.11);
 
   const legR = new THREE.Mesh(limbGeo, furMat);
   legR.position.set(0, 0.24, 0.17);
-  addToonOutline(legR, 1.12);
+  addToonOutline(legR, 1.11);
 
-  const tail = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.5, 4, 6), furMat);
+  const tail = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.52, 4, 6), furMat);
   tail.position.set(-0.38, 0.56, 0);
   tail.rotation.z = -0.8;
-  addToonOutline(tail, 1.12);
+  addToonOutline(tail, 1.11);
 
   bodyGroup.add(armL, armR, legL, legR, tail);
   return { root, bodyGroup, headGroup, armL, armR, legL, legR, tail, scarfTail };
@@ -183,7 +183,7 @@ export function createPlushieRig(scene: THREE.Scene): PlushieRig {
   const tagMat = new THREE.MeshBasicMaterial({ color: 0xf1faee });
 
   // Stretched fluffy plushie arm connecting Punch-kun's paw to the plushie body
-  const armBridge = new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 1.0, 4, 8), orangeMat);
+  const armBridge = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 0.95, 4, 8), orangeMat);
   addToonOutline(armBridge, 1.09);
   scene.add(armBridge);
 
@@ -252,10 +252,14 @@ export interface BullyMeshResult {
   group: THREE.Group;
   telegraphHalo: THREE.Mesh;
   bossPips: THREE.Mesh[];
+  armL: THREE.Mesh;
+  armR: THREE.Mesh;
+  legL: THREE.Mesh;
+  legR: THREE.Mesh;
 }
 
 export function createBullyMesh(isBoss: boolean, isWinter: boolean, isLeaper = false): BullyMeshResult {
-  const scale = isBoss ? 1.7 : isLeaper ? 0.95 : 1.05;
+  const scale = isBoss ? 1.72 : isLeaper ? 0.95 : 1.05;
   const furMat = toonMat({
     color: isWinter ? 0x5c6470 : isBoss ? 0x4b3329 : isLeaper ? 0x994d44 : 0x7a6558,
   });
@@ -266,56 +270,79 @@ export function createBullyMesh(isBoss: boolean, isWinter: boolean, isLeaper = f
   const browMat = new THREE.MeshBasicMaterial({ color: 0x2b1810 });
 
   const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.42 * scale, 0.45 * scale, 6, 12), furMat);
-  body.scale.set(1, 1.05, 0.9);
-  body.position.y = 0.65 * scale;
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.4 * scale, 0.44 * scale, 6, 12), furMat);
+  body.scale.set(1, 1.02, 0.9);
+  body.position.y = 0.86 * scale;
   addToonOutline(body, 1.08);
 
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.4 * scale, 12, 10), furMat);
-  head.position.y = 1.38 * scale;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.39 * scale, 12, 10), furMat);
+  head.position.y = 1.56 * scale;
   addToonOutline(head, 1.08);
 
   const face = new THREE.Mesh(new THREE.SphereGeometry(0.28 * scale, 10, 8), faceMat);
-  face.position.set(-0.21 * scale, 1.35 * scale, 0);
+  face.position.set(-0.21 * scale, 1.53 * scale, 0);
   face.scale.set(0.75, 0.9, 1);
 
   for (const side of [-1, 1]) {
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.12 * scale, 8, 6), furMat);
+    ear.position.set(0, 1.58 * scale, side * 0.36 * scale);
+    ear.scale.set(0.5, 1, 0.85);
+    addToonOutline(ear, 1.1);
+    g.add(ear);
+
     const eye = new THREE.Mesh(new THREE.SphereGeometry(0.058 * scale, 8, 6), eyeMat);
-    eye.position.set(-0.39 * scale, 1.41 * scale, side * 0.11 * scale);
+    eye.position.set(-0.39 * scale, 1.59 * scale, side * 0.11 * scale);
     g.add(eye);
 
     if (!isWinter) {
       const brow = new THREE.Mesh(new THREE.BoxGeometry(0.05 * scale, 0.045 * scale, 0.15 * scale), browMat);
-      brow.position.set(-0.4 * scale, 1.49 * scale, side * 0.11 * scale);
+      brow.position.set(-0.4 * scale, 1.67 * scale, side * 0.11 * scale);
       brow.rotation.x = side * 0.45;
       g.add(brow);
     }
   }
 
-  const armGeo = new THREE.CapsuleGeometry(0.13 * scale, 0.44 * scale, 4, 6);
-  for (const side of [-1, 1]) {
-    const arm = new THREE.Mesh(armGeo, furMat);
-    arm.position.set(-0.12 * scale, 0.72 * scale, side * 0.52 * scale);
-    arm.rotation.z = 0.45;
-    addToonOutline(arm, 1.1);
-    g.add(arm);
-  }
+  const armGeo = new THREE.CapsuleGeometry(0.12 * scale, 0.44 * scale, 4, 6);
+  const armL = new THREE.Mesh(armGeo, furMat);
+  armL.position.set(-0.08 * scale, 0.92 * scale, -0.46 * scale);
+  armL.rotation.z = 0.35;
+  addToonOutline(armL, 1.1);
+
+  const armR = new THREE.Mesh(armGeo, furMat);
+  armR.position.set(-0.08 * scale, 0.92 * scale, 0.46 * scale);
+  armR.rotation.z = 0.35;
+  addToonOutline(armR, 1.1);
+
+  const legGeo = new THREE.CapsuleGeometry(0.12 * scale, 0.34 * scale, 4, 6);
+  const legL = new THREE.Mesh(legGeo, furMat);
+  legL.position.set(0, 0.3 * scale, -0.2 * scale);
+  addToonOutline(legL, 1.1);
+
+  const legR = new THREE.Mesh(legGeo, furMat);
+  legR.position.set(0, 0.3 * scale, 0.2 * scale);
+  addToonOutline(legR, 1.1);
+
+  const tail = new THREE.Mesh(new THREE.CapsuleGeometry(0.06 * scale, 0.56 * scale, 4, 6), furMat);
+  tail.position.set(0.42 * scale, 0.78 * scale, 0);
+  tail.rotation.z = 0.7;
+  addToonOutline(tail, 1.1);
+  g.add(armL, armR, legL, legR, tail);
 
   const bossPips: THREE.Mesh[] = [];
   if (isBoss) {
     const crownMat = toonMat({ color: 0xffbe0b });
-    const crest = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.55, 5), crownMat);
-    crest.position.set(0, 2.02 * scale, 0);
+    const crest = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.62, 5), crownMat);
+    crest.position.set(0, 2.2 * scale, 0);
     addToonOutline(crest, 1.08);
     g.add(crest);
 
     // 3 glowing Boss HP pips above head
     for (let k = -1; k <= 1; k++) {
       const pip = new THREE.Mesh(
-        new THREE.SphereGeometry(0.16, 8, 8),
+        new THREE.SphereGeometry(0.17, 8, 8),
         new THREE.MeshBasicMaterial({ color: 0xff595e })
       );
-      pip.position.set(k * 0.42, 2.55 * scale, 0);
+      pip.position.set(k * 0.46, 2.75 * scale, 0);
       addToonOutline(pip, 1.15);
       g.add(pip);
       bossPips.push(pip);
@@ -328,14 +355,14 @@ export function createBullyMesh(isBoss: boolean, isWinter: boolean, isLeaper = f
     opacity: 0.78,
     side: THREE.DoubleSide,
   });
-  const telegraphHalo = new THREE.Mesh(new THREE.RingGeometry(0.7 * scale, 0.94 * scale, 18), haloMat);
+  const telegraphHalo = new THREE.Mesh(new THREE.RingGeometry(0.7 * scale, 0.98 * scale, 18), haloMat);
   telegraphHalo.rotation.x = -Math.PI / 2;
   telegraphHalo.position.y = 0.05;
   telegraphHalo.visible = false;
   g.add(telegraphHalo);
 
-  g.add(body, head, face, createContactShadow(0.7 * scale));
-  return { group: g, telegraphHalo, bossPips };
+  g.add(body, head, face, createContactShadow(0.75 * scale));
+  return { group: g, telegraphHalo, bossPips, armL, armR, legL, legR };
 }
 
 export function createBananaMesh(): THREE.Group {

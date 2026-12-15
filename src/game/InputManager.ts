@@ -25,6 +25,9 @@ export class InputManager {
   private jumpQueued = false;
   private typhoonQueued = false;
 
+  private readonly tapThresholdMs = 260;
+  private holdHugKey = false;
+
   public active = true;
   private mainBtn: HTMLElement;
 
@@ -39,6 +42,7 @@ export class InputManager {
     this.btnHeldHug = false;
     this.spaceIsDown = false;
     this.spaceHeldHug = false;
+    this.holdHugKey = false;
     this.whipQueued = false;
     this.jumpQueued = false;
     this.typhoonQueued = false;
@@ -55,6 +59,12 @@ export class InputManager {
         this.spaceIsDown = true;
         this.spaceDownAt = performance.now();
         this.spaceHeldHug = false;
+      } else if (code === 'KeyF' || code === 'KeyK') {
+        e.preventDefault();
+        this.whipQueued = true;
+      } else if (code === 'ShiftLeft' || code === 'ShiftRight' || code === 'KeyS' || code === 'ArrowDown') {
+        e.preventDefault();
+        this.holdHugKey = true;
       } else if (code === 'KeyW' || code === 'ArrowUp' || code === 'KeyJ') {
         e.preventDefault();
         this.jumpQueued = true;
@@ -66,11 +76,13 @@ export class InputManager {
     window.addEventListener('keyup', (e) => {
       const code = e.code;
       if (code === 'Space') {
-        if (this.active && this.spaceIsDown && performance.now() - this.spaceDownAt < 210 && !this.spaceHeldHug) {
+        if (this.active && this.spaceIsDown && performance.now() - this.spaceDownAt < this.tapThresholdMs && !this.spaceHeldHug) {
           this.whipQueued = true;
         }
         this.spaceIsDown = false;
         this.spaceHeldHug = false;
+      } else if (code === 'ShiftLeft' || code === 'ShiftRight' || code === 'KeyS' || code === 'ArrowDown') {
+        this.holdHugKey = false;
       }
     });
   }
@@ -88,7 +100,7 @@ export class InputManager {
     const releaseMain = () => {
       if (!this.btnIsDown) return;
       this.mainBtn.classList.remove('is-pressed', 'is-hugging');
-      if (this.active && performance.now() - this.btnDownAt < 210 && !this.btnHeldHug) {
+      if (this.active && performance.now() - this.btnDownAt < this.tapThresholdMs && !this.btnHeldHug) {
         this.whipQueued = true;
       }
       this.btnIsDown = false;
@@ -130,11 +142,11 @@ export class InputManager {
     }
 
     const now = performance.now();
-    if (this.btnIsDown && now - this.btnDownAt >= 210) {
+    if (this.btnIsDown && now - this.btnDownAt >= this.tapThresholdMs) {
       this.btnHeldHug = true;
       this.mainBtn.classList.add('is-hugging');
     }
-    if (this.spaceIsDown && now - this.spaceDownAt >= 210) {
+    if (this.spaceIsDown && now - this.spaceDownAt >= this.tapThresholdMs) {
       this.spaceHeldHug = true;
     }
 
@@ -149,7 +161,7 @@ export class InputManager {
 
     return {
       jumpTriggered,
-      isHugging: this.btnHeldHug || this.spaceHeldHug,
+      isHugging: this.btnHeldHug || this.spaceHeldHug || this.holdHugKey,
       whipTriggered,
       typhoonTriggered,
     };

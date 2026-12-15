@@ -19,7 +19,7 @@ export class PlushieChain {
   private readonly tmpDelta = new THREE.Vector3();
 
   private whipTimer = 0;
-  private readonly whipDuration = 0.38;
+  private readonly whipDuration = 0.42;
   private snagCooldown = 0;
 
   constructor(startPos: THREE.Vector3) {
@@ -89,23 +89,23 @@ export class PlushieChain {
       node.pos.z += vz;
 
       if (isHugging) {
-        const target = anchorPos.clone().add(new THREE.Vector3(0.2, 0.18, 0.16));
-        node.pos.lerp(target, 0.34);
+        const target = anchorPos.clone().add(new THREE.Vector3(0.32, 0.16, 0.18));
+        node.pos.lerp(target, 0.36);
       } else if (isTyphoon) {
-        const r = i * 0.65;
+        const r = i * 0.72;
         const targetX = anchorPos.x + Math.cos(typhoonAngle) * r;
         const targetZ = anchorPos.z + Math.sin(typhoonAngle) * r;
-        node.pos.x = THREE.MathUtils.lerp(node.pos.x, targetX, 0.62);
-        node.pos.z = THREE.MathUtils.lerp(node.pos.z, targetZ, 0.62);
-        node.pos.y = THREE.MathUtils.lerp(node.pos.y, anchorPos.y + 0.25, 0.35);
+        node.pos.x = THREE.MathUtils.lerp(node.pos.x, targetX, 0.65);
+        node.pos.z = THREE.MathUtils.lerp(node.pos.z, targetZ, 0.65);
+        node.pos.y = THREE.MathUtils.lerp(node.pos.y, anchorPos.y + 0.28, 0.38);
       } else if (this.whipTimer > 0) {
-        // Swing from behind (-X) over the top (+Y) to the FRONT (+X) of Punch-kun!
-        const arcAngle = THREE.MathUtils.lerp(Math.PI * 0.88, -Math.PI * 0.1, whipProgress);
-        const reach = i * (this.segmentLength * 1.18);
+        // Swing from behind (-X) over the top (+Y) cleanly out to the FRONT (+X)!
+        const arcAngle = THREE.MathUtils.lerp(Math.PI * 0.85, -Math.PI * 0.06, whipProgress);
+        const reach = i * (this.segmentLength * 1.28);
         const targetX = anchorPos.x + Math.cos(arcAngle) * reach;
         const targetY = Math.max(0.45, anchorPos.y + Math.sin(arcAngle) * reach);
-        node.pos.x = THREE.MathUtils.lerp(node.pos.x, targetX, 0.62);
-        node.pos.y = THREE.MathUtils.lerp(node.pos.y, targetY, 0.62);
+        node.pos.x = THREE.MathUtils.lerp(node.pos.x, targetX, 0.68);
+        node.pos.y = THREE.MathUtils.lerp(node.pos.y, targetY, 0.68);
         node.pos.z = THREE.MathUtils.lerp(node.pos.z, 0, 0.5);
       }
     }
